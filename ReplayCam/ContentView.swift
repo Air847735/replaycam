@@ -21,112 +21,97 @@ struct ContentView: View {
 
     private let previewScaleRange: ClosedRange<CGFloat> = 0.8...3.0
 
+    /// Limits follow the frame rate the camera is really running at.
     private var saveRange: ClosedRange<Double> {
-        switch recordingFPS {
-        case 120: return 3...20
-        case 60:  return 3...30
-        default:  return 3...35
-        }
+        3...CaptureFormatPicker.bufferSeconds(for: camera.activeFPS)
     }
 
+    private var delayRange: ClosedRange<Double> { 1...camera.maxDelay }
+
     var body: some View {
-        GeometryReader { geo in
-            let insets = geo.safeAreaInsets
-            ZStack {
-                // ── Delayed feed ────────────────────────────────────────────
-                delayedBackground(size: geo.size)
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        withAnimation(.easeInOut(duration: 0.22)) {
-                            controlsVisible.toggle()
-                        }
-                    }
-
-                // ── Back button (top-left, shown with controls) ─────────────
-                if controlsVisible {
-                    VStack {
-                        HStack {
-                            Button { dismiss() } label: {
-                                Image(systemName: "chevron.left")
-                                    .font(.system(size: 19, weight: .semibold))
-                                    .foregroundColor(.white)
-                                    .frame(width: 48, height: 48)
-                                    .background(.ultraThinMaterial, in: Circle())
-                                    .shadow(color: .black.opacity(0.3), radius: 4)
+        ZStack {
+            // Full-bleed layer: video, control panel, live preview.
+            GeometryReader { geo in
+                let insets = geo.safeAreaInsets
+                ZStack {
+                    // ── Delayed feed ────────────────────────────────────────────
+                    delayedBackground(size: geo.size)
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            withAnimation(.easeInOut(duration: 0.22)) {
+                                controlsVisible.toggle()
                             }
-                            .padding(.leading, max(insets.leading + 12, 20))
-                            .padding(.top, max(insets.top + 20, 28))
+                        }
+
+    // ── Collapsed hint ──────────────────────────────────────────
+                    if !controlsVisible {
+                        VStack {
                             Spacer()
+                            Text("⏱ \(Int(selectedDelay))s")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 14).padding(.vertical, 7)
+                                .background(.ultraThinMaterial, in: Capsule())
+                                .padding(.bottom, 20)
                         }
-                        Spacer()
+                        .transition(.opacity)
                     }
-                }
 
-// ── Collapsed hint ──────────────────────────────────────────
-                if !controlsVisible {
-                    VStack {
-                        Spacer()
-                        Text("⏱ \(Int(selectedDelay))s")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 14).padding(.vertical, 7)
-                            .background(.ultraThinMaterial, in: Capsule())
-                            .padding(.bottom, 20)
+                    // ── Control panel ───────────────────────────────────────────
+                    if controlsVisible {
+                        VStack {
+                            Spacer()
+                            controlPanel(safeAreaInsets: insets)
+                        }
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
-                    .transition(.opacity)
-                }
 
-                // ── Control panel ───────────────────────────────────────────
-                if controlsVisible {
-                    VStack {
-                        Spacer()
-                        controlPanel(safeAreaInsets: insets)
-                    }
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
-
-                // ── Draggable realtime preview ──────────────────────────────
-                let base = previewBase ?? defaultPreviewPos(in: geo.size)
-                let livePos = clampPreview(
-                    CGPoint(x: base.x + dragTranslation.width,
-                            y: base.y + dragTranslation.height),
-                    in: geo.size
-                )
-                let liveScale = (previewScale * pinchDelta)
-                    .clamped(to: previewScaleRange)
-                realtimePreview(scale: liveScale)
-                    .position(livePos)
-                    .gesture(
-                        DragGesture()
-                            .updating($dragTranslation) { value, state, _ in
-                                state = value.translation
-                            }
-                            .onEnded { value in
-                                previewBase = clampPreview(
-                                    CGPoint(x: base.x + value.translation.width,
-                                            y: base.y + value.translation.height),
-                                    in: geo.size
-                                )
-                            }
-                        .simultaneously(with:
-                            MagnificationGesture()
-                                .updating($pinchDelta) { value, state, _ in
-                                    state = value
+                    // ── Draggable realtime preview ──────────────────────────────
+                    let base = previewBase ?? defaultPreviewPos(in: geo.size)
+                    let livePos = clampPreview(
+                        CGPoint(x: base.x + dragTranslation.width,
+                                y: base.y + dragTranslation.height),
+                        in: geo.size
+                    )
+                    let liveScale = (previewScale * pinchDelta)
+                        .clamped(to: previewScaleRange)
+                    realtimePreview(scale: liveScale)
+                        .position(livePos)
+                        .gesture(
+                            DragGesture()
+                                .updating($dragTranslation) { value, state, _ in
+                                    state = value.translation
                                 }
                                 .onEnded { value in
-                                    previewScale = (previewScale * value)
-                                        .clamped(to: previewScaleRange)
+                                    previewBase = clampPreview(
+                                        CGPoint(x: base.x + value.translation.width,
+                                                y: base.y + value.translation.height),
+                                        in: geo.size
+                                    )
                                 }
+                            .simultaneously(with:
+                                MagnificationGesture()
+                                    .updating($pinchDelta) { value, state, _ in
+                                        state = value
+                                    }
+                                    .onEnded { value in
+                                        previewScale = (previewScale * value)
+                                            .clamped(to: previewScaleRange)
+                                    }
+                            )
                         )
-                    )
-                    .onChange(of: geo.size) { _, newSize in
-                        if let current = previewBase {
-                            previewBase = clampPreview(current, in: newSize)
+                        .onChange(of: geo.size) { _, newSize in
+                            if let current = previewBase {
+                                previewBase = clampPreview(current, in: newSize)
+                            }
                         }
-                    }
+                }
             }
+            .ignoresSafeArea()
+
+            // Safe-area layer: stays clear of the status bar / Dynamic Island.
+            topChrome
         }
-        .ignoresSafeArea()
         .onAppear {
             selectedDelay = defaultDelay
             camera.setDelay(selectedDelay)
@@ -135,15 +120,78 @@ struct ContentView: View {
             isMirrored = false
             camera.checkPermissions()
             saveDuration = min(saveDuration, saveRange.upperBound)
+            // Keep the screen on: the phone usually sits on a tripod, untouched.
+            UIApplication.shared.isIdleTimerDisabled = true
+        }
+        .onDisappear {
+            UIApplication.shared.isIdleTimerDisabled = false
+            camera.stop()
         }
         .onChange(of: camera.currentPosition) { _, _ in
             isMirrored = false
         }
+        .onChange(of: camera.activeFPS) { _, _ in
+            // The buffer is shorter at high frame rates; keep the sliders inside it.
+            selectedDelay = min(selectedDelay, delayRange.upperBound)
+            saveDuration  = min(saveDuration, saveRange.upperBound)
+            camera.setDelay(selectedDelay)
+        }
         .alert("儲存成功", isPresented: $camera.showSuccess) {
             Button("確定", role: .cancel) {}
         } message: {
-            Text("影片已成功儲存到相簿")
+            Text("影片已儲存到 App 內的「日期記錄」")
         }
+        .alert("儲存失敗", isPresented: Binding(
+            get: { camera.saveError != nil },
+            set: { if !$0 { camera.saveError = nil } }
+        )) {
+            Button("確定", role: .cancel) {}
+        } message: {
+            Text("影片沒有存成功，請再按一次儲存。\n（\(camera.saveError ?? "")）")
+        }
+    }
+
+    // MARK: - Top chrome (kept inside the safe area)
+
+    /// Back button and notices. Unlike the full-bleed video behind it, this layer
+    /// respects the safe area, so it always sits below the status bar / Dynamic
+    /// Island (and beside it in landscape) on every device. Empty areas of the
+    /// stack let touches through to the layer below.
+    private var topChrome: some View {
+        VStack(spacing: 10) {
+            HStack {
+                if controlsVisible {
+                    Button { dismiss() } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 19, weight: .semibold))
+                            .foregroundColor(.white)
+                            .frame(width: 48, height: 48)
+                            .background(.ultraThinMaterial, in: Circle())
+                            .shadow(color: .black.opacity(0.3), radius: 4)
+                    }
+                    .accessibilityLabel("返回")
+                }
+                Spacer()
+            }
+            .frame(height: 48)
+
+            if let notice = camera.fpsNotice {
+                Text(notice)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .background(Color.orange.opacity(0.9), in: Capsule())
+                    .transition(.opacity)
+                    .task {
+                        try? await Task.sleep(for: .seconds(5))
+                        withAnimation { camera.fpsNotice = nil }
+                    }
+            }
+
+            Spacer()
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 8)
     }
 
     // MARK: - Preview positioning
@@ -196,6 +244,18 @@ struct ContentView: View {
                             .foregroundColor(.red).font(.caption)
                             .multilineTextAlignment(.center).padding(.horizontal)
                     }
+                } else if camera.isStalled {
+                    // Camera is on but no frames are arriving
+                    Image(systemName: "pause.circle")
+                        .font(.system(size: 56))
+                        .foregroundColor(.white.opacity(0.8))
+                    Text("相機暫停中")
+                        .font(.headline)
+                        .foregroundColor(.white)
+                    Text(camera.interruptionMessage ?? "恢復後會重新開始累積畫面")
+                        .font(.subheadline)
+                        .foregroundColor(.white.opacity(0.65))
+                        .multilineTextAlignment(.center).padding(.horizontal)
                 } else if waitSeconds > 0 {
                     // Countdown until buffer has enough history
                     Text("\(waitSeconds)")
@@ -353,7 +413,7 @@ struct ContentView: View {
             icon: "clock",
             label: "延遲",
             valueText: "\(Int(selectedDelay))s",
-            slider: Slider(value: $selectedDelay, in: 1...30, step: 1)
+            slider: Slider(value: $selectedDelay, in: delayRange, step: 1)
                 .tint(.white)
                 .onChange(of: selectedDelay) { _, newVal in camera.setDelay(newVal) }
         )

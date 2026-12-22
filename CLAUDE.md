@@ -13,9 +13,15 @@ ReplayCam/
     ├── HomeView.swift          # 首頁：相機入口、片段庫、設定卡片
     ├── ContentView.swift       # 相機拍攝畫面（延遲預覽 + 即時小視窗）
     ├── CameraManager.swift     # 相機邏輯、緩衝區管理、儲存觸發
+    ├── CaptureFormatPicker.swift # 相機格式／幀率選擇（≤1080p，不支援時自動降幀率）
     ├── FrameBuffer.swift       # Thread-safe 滾動緩衝區
-    ├── TimestampedFrame.swift  # 幀資料 model
-    ├── VideoExporter.swift     # 非同步影片匯出
+    ├── TimestampedFrame.swift  # 幀資料 model + CaptureClock（統一時間基準）
+    ├── ExportTimeline.swift    # 依真實時間戳把幀排到固定幀率時間軸（掉幀補幀）
+    ├── VideoExporter.swift     # 非同步影片匯出 + ClipMetadata（影片內診斷資訊）
+    ├── PoseDetector.swift / VideoAnalyzer.swift / SkeletonVideoExporter.swift
+    │                           # 骨架分析（Vision）、角度計算、骨架影片匯出
+    ├── PoseAnalysisView.swift / PoseAnalysisResultView.swift / PoseOverlayView.swift
+    ├── RunningFigureView.swift / TopDownPoseView.swift
     ├── ClipStore.swift         # 片段檔案管理 + 最愛清單
     ├── LibraryView.swift       # 片段庫（ClipCell、ShareSheet）
     ├── DateLibraryView.swift   # 依日期分組的片段庫（含 DayDetailView）
@@ -24,14 +30,16 @@ ReplayCam/
     ├── UIImage+Video.swift     # resize / toPixelBuffer extensions
     ├── Info.plist              # App 設定
     └── Assets.xcassets/        # 圖示與顏色資源（含 tiss_pattern）
+
+Tests/SimHarness/               # 模擬器測試（不屬於 Xcode target，不影響 App 建置）
 ```
 
 ## 核心功能
 
 - **延遲畫面**：主畫面顯示 N 秒前的鏡頭畫面（可選 1–30 秒，預設可在設定調整）
 - **即時小視窗**：拍攝畫面右下角顯示當下即時畫面
-- **循環緩衝區**：最多保留 35 秒的畫面，以 JPEG 壓縮（quality 0.6）儲存在記憶體
-- **儲存影片**：可選擇儲存最近一段時間，匯出為 1080×1920 H.264 MP4 存到 App 片段庫
+- **循環緩衝區**：依幀率保留 35 秒（30fps）／30 秒（60fps）／20 秒（120fps），以 JPEG 壓縮（quality 0.45）儲存在記憶體
+- **儲存影片**：可選擇儲存最近一段時間，匯出為 1080×1920 H.264 MP4 存到 App 片段庫（首頁稱「日期記錄」，不是系統相簿）
 - **片段庫**：依日期分組瀏覽、縮圖方格（支援 pinch 調整欄數）、最愛標記
 - **播放器**：縮圖 scrubber 拖曳定位、¼× / ½× / 1× 速度切換、最愛、中文匯出分享
 
@@ -72,26 +80,35 @@ ReplayCamApp → RootView → HomeView
 
 **主要方法：**
 - `checkPermissions()` — 請求相機授權，成功後呼叫 `setupCamera()`
-- `setupCamera()` — 在 `sessionQueue` 建立 `AVCaptureSession`（後置鏡頭，high preset，直向，強制 30fps）
-- `setDelay(_:)` — 更新 `delaySeconds`（nonisolated unsafe）
+- `setupCamera()` — 在 `sessionQueue` 建立 `AVCaptureSession`；幀率依設定 30/60/120，由 `CaptureFormatPicker` 挑選 ≤1080p 且真的支援該幀率的格式，不支援就降一級並以 `fpsNotice` 提示
+- `stop()` — 離開拍攝頁時停止相機、移除監聽、清空緩衝
+- `process(_:)` — 每幀的實際處理（`captureOutput` 只是轉呼叫，方便測試直接餵幀）
+- `setDelay(_:)` — 更新延遲秒數（存在 `shared` 這個加鎖的共用狀態裡）
 - `saveRecentFrames(duration:)` — 從緩衝區取幀，用 `Task.detached` 呼叫 `VideoExporter`，存到 ClipStore
 - `captureOutput(...)` — `nonisolated`，在 `frameQueue` 接收幀，寫入 `FrameBuffer`，限速更新 UI
 
 **效能設計：**
 - `CIContext` 建立一次、重複使用（避免每幀重建）
-- 即時畫面 UI 更新限速 15fps，延遲畫面限速 25fps
-- 錄製幀率強制鎖 30fps（防止新款 iPhone 自動跳 60fps 造成 CPU 雙倍負擔）
-- 緩衝區上限 35 秒，設有 1200 幀的提前清理門檻
+- 畫面更新以「每 N 幀更新一次」計算（延遲畫面 30 次/秒、即時小視窗 15 次/秒）。不要改回時間門檻：門檻若不能整除幀間隔會默默跳幀（舊版設 25fps 實際只有 15fps）
+- 延遲畫面直接解碼原尺寸（`decodedForDisplay`），不重畫放大；上一張還在解碼時跳過，不排隊
+- 幀時間戳用相機的 PTS（`CaptureClock`，host clock，單調遞增），不是 `Date()`
+- 幀間隔超過 1 秒視為中斷：清空緩衝重新累積；`isStalled` 時畫面顯示「相機暫停中」而不是凍結的舊畫面
+- 拍攝頁顯示期間停用自動鎖定（`isIdleTimerDisabled`）
 - 每 300 幀（約 10 秒）flush GPU/CPU cache 防止記憶體累積
 
 ### `FrameBuffer`
 - `NSLock` 保護內部陣列，可安全從任意 thread 讀寫
+- `configure(maxDuration:fps:)` — 依實際幀率設定保留秒數；`clear()` — 全部清空
 - `append(_:)` — 加幀並清除過期資料
 - `findFrame(nearTimestamp:tolerance:)` — 找最近目標時間的幀
 - `frames(since:)` — 取出指定時間之後的所有幀（供匯出用）
 
 ### `VideoExporter`
-- `export(frames:) async throws -> URL` — 用 `requestMediaDataWhenReady` 非同步匯出 MP4（1080×1920，30fps，5Mbps H.264）至暫存目錄
+- `export(frames:fps:intrinsics:) async throws -> URL` — 匯出 MP4（1080×1920，固定幀率，5Mbps H.264）至暫存目錄
+- 每幀的播放時間來自真實擷取時間（`ExportTimeline`）：相機掉幀時補上前一張，影片長度永遠等於實際錄製長度。**不要改回「第 N 幀 × 1/fps」**，那會讓掉幀的影片變短變快
+- `requestMediaDataWhenReady` 必須用**循序佇列**；用 `.global()` 並行佇列會偶發當機（兩個回呼同時 append）
+- 寫入器中途失敗會丟出錯誤而不是永遠等待（`ResumeOnce` + `watch`）；失敗時刪除殘檔
+- `ClipMetadata`：把擷取狀況寫進影片的 description 欄位，例如 `ReplayCam v1 fps=30 source=92 output=121 held=29 capture=1080x1920 size=1080x1920`（`held` = 補幀數）。MP4 只保留少數標準欄位，自訂 key 會被丟棄
 - `moveToClipsDirectory(from:) throws -> URL` — 將暫存檔移入 ClipStore 管理目錄
 - `saveToPhotoLibrary(url:) async throws` — 用 `PHPhotoLibrary` async API 儲存到相簿
 - 匯出時每幀用 `autoreleasepool` 控制記憶體
@@ -129,6 +146,17 @@ ReplayCamApp → RootView → HomeView
 - `resizedExact(to:)` — scale=1 精確尺寸（匯出用）
 - `toPixelBuffer()` — 轉成 `CVPixelBuffer`（32BGRA，匯出用）
 
+## 測試
+
+模擬器沒有相機，`Tests/SimHarness/` 把 App 的原始碼與測試一起編譯，在模擬器內餵合成畫面測試緩衝、延遲播放、匯出、骨架匯出：
+
+```bash
+xcrun simctl boot "iPhone 17 Pro"
+Tests/SimHarness/run.sh        # 加 -v 顯示每一項
+```
+
+測試含時間相關檢查，需在電腦醒著、負載不高時執行。實際相機行為（格式選擇、掉幀、過熱、中斷）仍需真機驗證。
+
 ## 權限（已設定在 project.pbxproj 的 build settings）
 - `NSCameraUsageDescription`
 - `NSPhotoLibraryAddUsageDescription`
@@ -138,8 +166,7 @@ ReplayCamApp → RootView → HomeView
 
 | 分支 | 說明 |
 |------|------|
-| `main` | 原始版本（單一 ContentView.swift，含 CameraManager） |
-| `refactor/clean-architecture` | 重構版本（多檔案、片段庫、播放器、設定頁） |
+| `main` | 目前版本（重構、片段庫、資料夾、骨架分析皆已合併） |
 
 ## 重構變更紀錄（refactor/clean-architecture）
 

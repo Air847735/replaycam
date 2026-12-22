@@ -65,6 +65,11 @@ actor VideoAnalyzer {
 
     // MARK: - Intrinsics from metadata
 
+    // NOTE: this has always returned nil. MP4 files drop custom metadata keys when
+    // written, so the intrinsics were never stored and analysis has always used the
+    // approximation in PoseDetector. New clips do carry the intrinsics (see
+    // ClipMetadata in VideoExporter.swift); switching analysis over to them changes
+    // the 3D results and should be validated on a real device first.
     private func loadIntrinsics(from asset: AVURLAsset) async -> Data? {
         guard let items = try? await asset.load(.metadata) else { return nil }
         let key = VideoExporter.intrinsicsMetadataKey

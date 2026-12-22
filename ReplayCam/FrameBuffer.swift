@@ -6,9 +6,18 @@ final class FrameBuffer: @unchecked Sendable {
 
     private var frames: [TimestampedFrame] = []
     private let lock = NSLock()
-    var maxDuration: TimeInterval = 35.0   // adjusted externally based on fps
-    var earlyPurgeThreshold: Int = 1200   // adjusted externally based on fps
+    private(set) var maxDuration: TimeInterval = 35.0
+    private var earlyPurgeThreshold: Int = 1200
     private var appendCount = 0
+
+    /// Set how much history to keep, for the frame rate actually being captured.
+    func configure(maxDuration: TimeInterval, fps: Int) {
+        lock.withLock {
+            self.maxDuration = maxDuration
+            // Safety net in case the time-based purge ever falls behind.
+            self.earlyPurgeThreshold = Int(maxDuration * Double(fps)) + fps * 4
+        }
+    }
 
     // MARK: - Public read-only properties
 
@@ -19,7 +28,7 @@ final class FrameBuffer: @unchecked Sendable {
     var duration: TimeInterval {
         lock.withLock {
             guard let first = frames.first else { return 0 }
-            return Date().timeIntervalSince1970 - first.timestamp
+            return CaptureClock.now - first.timestamp
         }
     }
 
@@ -92,9 +101,14 @@ final class FrameBuffer: @unchecked Sendable {
     /// Call this when the system reports low memory.
     func trimToLastSeconds(_ keepSeconds: TimeInterval) {
         lock.withLock {
-            let cutoff = Date().timeIntervalSince1970 - keepSeconds
+            let cutoff = CaptureClock.now - keepSeconds
             purgeOldFrames(before: cutoff)
         }
+    }
+
+    /// Remove everything (camera switched, stopped, or interrupted).
+    func clear() {
+        lock.withLock { frames.removeAll(keepingCapacity: true) }
     }
 
     // MARK: - Binary search helper (called inside lock)

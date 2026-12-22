@@ -2,32 +2,34 @@ import UIKit
 import CoreVideo
 
 extension UIImage {
-    /// Resize while preserving aspect ratio, fitting within `maxDimension` on the longest side.
-    func resizedFit(maxDimension: CGFloat) -> UIImage? {
-        let longest = max(size.width, size.height)
-        guard longest > maxDimension else { return self }
-        let scale = maxDimension / longest
-        return resized(to: CGSize(width: (size.width * scale).rounded(),
-                                  height: (size.height * scale).rounded()))
+    /// Decodes the image off the main thread so showing it costs nothing there.
+    ///
+    /// Images no larger than `maxDimension` pixels are decoded as they are — no
+    /// redraw, no resampling. Larger ones are decoded straight to the smaller size.
+    /// (The previous helper redrew every frame at the screen's 3x scale, turning a
+    /// 1080×1920 frame into a 1620×2880 bitmap: more work and memory, no more detail.)
+    func decodedForDisplay(maxDimension: CGFloat) -> UIImage? {
+        let longest = max(size.width, size.height) * scale
+        guard longest > maxDimension else { return preparingForDisplay() ?? self }
+        let ratio = maxDimension / longest
+        let target = CGSize(width: (size.width * scale * ratio).rounded(),
+                            height: (size.height * scale * ratio).rounded())
+        return preparingThumbnail(of: target) ?? self
     }
 
-    func resized(to size: CGSize) -> UIImage {
-        UIGraphicsImageRenderer(size: size).image { _ in
-            draw(in: CGRect(origin: .zero, size: size))
-        }
-    }
-
-    /// Scale-1 resize for pixel-accurate video export.
-    func resizedExact(to size: CGSize) -> UIImage {
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        return UIGraphicsImageRenderer(size: size, format: format).image { _ in
-            draw(in: CGRect(origin: .zero, size: size))
-        }
-    }
-
+    /// A BGRA pixel buffer the same size as the image.
     func toPixelBuffer() -> CVPixelBuffer? {
-        let w = Int(size.width), h = Int(size.height)
+        toPixelBuffer(fitting: size)
+    }
+
+    /// Draws the image into a new BGRA pixel buffer of exactly `target` pixels.
+    ///
+    /// The picture is scaled to fit and centred on black, never stretched — so a
+    /// frame recorded in the other orientation (phone rotated mid-clip) keeps its
+    /// proportions. Decodes and scales in a single pass.
+    func toPixelBuffer(fitting target: CGSize) -> CVPixelBuffer? {
+        let w = Int(target.width), h = Int(target.height)
+        guard w > 0, h > 0, size.width > 0, size.height > 0 else { return nil }
         let attrs: CFDictionary = [
             kCVPixelBufferCGImageCompatibilityKey: true,
             kCVPixelBufferCGBitmapContextCompatibilityKey: true,
@@ -50,10 +52,24 @@ extension UIImage {
             bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
         ) else { return nil }
 
+        // Same shape (within 1%): fill the whole frame. Otherwise fit inside it.
+        let full = CGRect(x: 0, y: 0, width: w, height: h)
+        let sourceAspect = size.width / size.height
+        let targetAspect = CGFloat(w) / CGFloat(h)
+        var rect = full
+        if abs(sourceAspect - targetAspect) / targetAspect > 0.01 {
+            let scale = min(CGFloat(w) / size.width, CGFloat(h) / size.height)
+            let fitted = CGSize(width: size.width * scale, height: size.height * scale)
+            rect = CGRect(x: (CGFloat(w) - fitted.width) / 2, y: (CGFloat(h) - fitted.height) / 2,
+                          width: fitted.width, height: fitted.height)
+            ctx.setFillColor(UIColor.black.cgColor)
+            ctx.fill(full)
+        }
+
         ctx.translateBy(x: 0, y: CGFloat(h))
         ctx.scaleBy(x: 1, y: -1)
         UIGraphicsPushContext(ctx)
-        draw(in: CGRect(x: 0, y: 0, width: w, height: h))
+        draw(in: rect)
         UIGraphicsPopContext()
 
         return pb

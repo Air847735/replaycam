@@ -1,0 +1,226 @@
+import AVFoundation
+import Combine
+import UIKit
+
+// Simulates the camera: real BGRA frames, stamped with the host clock, fed into
+// CameraManager.process() at a steady rate from a background thread — the same
+// entry point the real camera uses. Everything after that (buffering, delay
+// lookup, decoding, publishing to the UI, saving) is the app's real code.
+
+let barPeriod = 8.0   // the bar sweeps left→right once every 8 s of clock time
+
+func makeSampleBuffer(at time: TimeInterval, width: Int = 1080, height: Int = 1920) -> CMSampleBuffer {
+    var pb: CVPixelBuffer?
+    CVPixelBufferCreate(kCFAllocatorDefault, width, height, kCVPixelFormatType_32BGRA,
+                        [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &pb)
+    let buffer = pb!
+    CVPixelBufferLockBaseAddress(buffer, [])
+    let base = CVPixelBufferGetBaseAddress(buffer)!
+    let bpr = CVPixelBufferGetBytesPerRow(buffer)
+    memset(base, 0, bpr * height)
+    let progress = time.truncatingRemainder(dividingBy: barPeriod) / barPeriod
+    let x0 = Int(progress * Double(width - 40))
+    for y in 0..<height { memset(base + y * bpr + x0 * 4, 255, 40 * 4) }
+    CVPixelBufferUnlockBaseAddress(buffer, [])
+
+    var format: CMVideoFormatDescription?
+    CMVideoFormatDescriptionCreateForImageBuffer(allocator: nil, imageBuffer: buffer, formatDescriptionOut: &format)
+    var timing = CMSampleTimingInfo(duration: .invalid,
+                                    presentationTimeStamp: CMTime(seconds: time, preferredTimescale: 1_000_000_000),
+                                    decodeTimeStamp: .invalid)
+    var sb: CMSampleBuffer?
+    CMSampleBufferCreateReadyWithImageBuffer(allocator: nil, imageBuffer: buffer, formatDescription: format!,
+                                             sampleTiming: &timing, sampleBufferOut: &sb)
+    return sb!
+}
+
+/// Clock time (mod barPeriod) encoded in a displayed image, or nil if no bar is visible.
+func barTime(in image: UIImage) -> Double? {
+    let w = 540, h = 8
+    var pixels = [UInt8](repeating: 0, count: w * h * 4)
+    let ctx = CGContext(data: &pixels, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    guard let cg = image.cgImage else { return nil }
+    ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+    var sum = 0.0, n = 0.0
+    for x in 0..<w where pixels[(h / 2) * w * 4 + x * 4] > 128 { sum += Double(x); n += 1 }
+    guard n > 0 else { return nil }
+    let barW = 40.0 * Double(w) / 1080.0
+    return (sum / n - barW / 2) / (Double(w) - barW) * barPeriod
+}
+
+/// Feeds frames at a fixed rate on a background thread.
+final class FakeCamera: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _running = false, _paused = false, _fed = 0
+    private var _lastFeed: TimeInterval = 0, _maxGap: TimeInterval = 0
+    var paused: Bool { get { lock.withLock { _paused } } set { lock.withLock { _paused = newValue; _lastFeed = 0 } } }
+    var fed: Int { lock.withLock { _fed } }
+    /// Longest pause between two fed frames since the last call (test-machine hiccups).
+    func takeMaxGap() -> TimeInterval { lock.withLock { defer { _maxGap = 0 }; return _maxGap } }
+
+    func start(fps: Double, into camera: CameraManager) {
+        lock.withLock { _running = true }
+        let t = Thread { [self] in
+            var next = CaptureClock.now
+            while lock.withLock({ _running }) {
+                let now = CaptureClock.now
+                if now < next { Thread.sleep(forTimeInterval: next - now) }
+                next += 1.0 / fps
+                if CaptureClock.now - next > 0.5 { next = CaptureClock.now }   // don't burst after a pause
+                if paused { continue }
+                let stamp = CaptureClock.now
+                autoreleasepool { camera.process(makeSampleBuffer(at: stamp)) }
+                lock.withLock {
+                    _fed += 1
+                    if _lastFeed > 0 { _maxGap = max(_maxGap, stamp - _lastFeed) }
+                    _lastFeed = stamp
+                }
+            }
+        }
+        t.qualityOfService = .userInteractive
+        t.start()
+    }
+    func stop() { lock.withLock { _running = false } }
+}
+
+struct DelayedUpdate { let at: TimeInterval; let contentTime: Double?; let isNil: Bool }
+
+/// Difference between two times that wrap every `barPeriod` seconds.
+func wrappedDiff(_ a: Double, _ b: Double) -> Double {
+    var d = (a - b).truncatingRemainder(dividingBy: barPeriod)
+    if d > barPeriod / 2 { d -= barPeriod }
+    if d < -barPeriod / 2 { d += barPeriod }
+    return d
+}
+
+func testDisplayDecode() {
+    print("▶︎ 延遲畫面解碼大小")
+    let hd = UIImage(data: makeFrameJPEG(progress: 0.5))!
+    let shown = hd.decodedForDisplay(maxDimension: 1920)
+    let px = shown.map { CGSize(width: $0.size.width * $0.scale, height: $0.size.height * $0.scale) }
+    check(px == CGSize(width: 1080, height: 1920), "1080p 畫面維持 1080×1920，不再被放大（實得 \(px.map { "\(Int($0.width))×\(Int($0.height))" } ?? "nil")）")
+    let uhd = UIImage(data: makeFrameJPEG(progress: 0.5, size: CGSize(width: 2160, height: 3840)))!
+    let small = uhd.decodedForDisplay(maxDimension: 1920)
+    let spx = small.map { max($0.size.width * $0.scale, $0.size.height * $0.scale) } ?? 0
+    check(spx <= 1921 && spx >= 1900, "超過 1080p 的畫面會縮到長邊 1920（實得 \(Int(spx))）")
+    check(shown.flatMap(barTime(in:)) != nil, "解碼後的畫面內容正確可讀")
+}
+
+@MainActor
+func testPipeline() async {
+    print("▶︎ 延遲播放流程（模擬相機 30fps，延遲 2 秒）")
+    let camera = CameraManager()
+    camera.setDelay(2)
+    camera.startMonitoring()
+
+    var updates: [DelayedUpdate] = []
+    var liveCount = 0
+    var bag = Set<AnyCancellable>()
+    camera.$delayedImage.dropFirst().sink { img in
+        updates.append(DelayedUpdate(at: CaptureClock.now, contentTime: img.flatMap(barTime(in:)), isNil: img == nil))
+    }.store(in: &bag)
+    camera.$realtimeImage.dropFirst().sink { if $0 != nil { liveCount += 1 } }.store(in: &bag)
+
+    let fake = FakeCamera()
+    let t0 = CaptureClock.now
+    fake.start(fps: 30, into: camera)
+
+    func wait(_ s: Double) async { try? await Task.sleep(for: .milliseconds(Int(s * 1000))) }
+    func since(_ t: TimeInterval) -> [DelayedUpdate] { updates.filter { $0.at >= t } }
+    func fmt(_ v: Double, _ digits: Int = 2) -> String { String(format: "%.\(digits)f", v) }
+
+    // ── Phase 1: normal running ────────────────────────────────────────────
+    await wait(5.0)
+    let fed = fake.fed
+    check(fed > 5 * 30 * 9 / 10, "模擬相機有穩定送出畫面（5 秒送出 \(fed) 幀）")
+    let firstShown = updates.first { !$0.isNil }?.at
+    check(firstShown != nil && firstShown! - t0 > 1.2, "延遲時間未到之前不顯示畫面（第一張出現在 \(fmt((firstShown ?? t0) - t0)) 秒）")
+
+    let steady = updates.filter { $0.at - t0 > 3.0 && $0.at - t0 < 5.0 && !$0.isNil }
+    let errors = steady.compactMap { u in u.contentTime.map { abs(wrappedDiff(u.at - 2.0, $0)) } }
+    let worst = errors.max() ?? 99
+    check(!errors.isEmpty && worst < 0.12, "畫面內容確實是 2 秒前的（最大誤差 \(fmt(worst, 3)) 秒）")
+    let rate = Double(steady.count) / 2.0
+    let liveRate = Double(liveCount) / 5.0
+    print("    延遲畫面更新率：\(fmt(rate, 1)) 次/秒；即時小視窗：\(fmt(liveRate, 1)) 次/秒")
+    check(rate >= 25, "延遲畫面更新率 ≥ 25 次/秒（實得 \(fmt(rate, 1))）")
+    check(liveRate >= 13, "即時小視窗更新率 ≥ 13 次/秒（實得 \(fmt(liveRate, 1))）")
+    let backwards = zip(steady, steady.dropFirst()).filter { wrappedDiff($1.contentTime ?? 0, $0.contentTime ?? 0) < -0.001 }.count
+    check(backwards == 0, "延遲畫面不會倒退跳動（倒退次數 \(backwards)）")
+    check(abs(camera.bufferDuration - 5.0) < 0.8 && camera.bufferFrameCount > 120, "緩衝狀態回報正確（\(fmt(camera.bufferDuration, 1)) 秒／\(camera.bufferFrameCount) 幀）")
+
+    // ── Phase 2: buffer loses the frames the delay needs (memory warning) ──
+    let trimAt = CaptureClock.now
+    camera.trimBuffer(toLast: 0.5)
+    await wait(0.4)
+    check(camera.delayedImage == nil, "緩衝被清掉後不再停留在舊畫面（改顯示倒數）")
+    await wait(2.0)
+    let back = since(trimAt + 0.4).first { !$0.isNil }
+    check(camera.delayedImage != nil && back != nil, "緩衝重新累積後延遲畫面自動恢復")
+
+    // ── Phase 3: camera stops delivering frames (interruption) ─────────────
+    await wait(1.0)
+    fake.paused = true
+    await wait(1.8)
+    check(camera.delayedImage == nil && camera.realtimeImage == nil, "相機中斷超過 1 秒後不再顯示凍結的舊畫面")
+    check(camera.isStalled, "中斷時畫面狀態為「相機暫停中」")
+    let countAtResume = camera.bufferFrameCount
+    fake.paused = false
+    let resumeAt = CaptureClock.now
+    await wait(0.8)
+    check(camera.bufferFrameCount < 40, "中斷後緩衝重新開始累積（恢復前 \(countAtResume) 幀 → 恢復後 0.8 秒 \(camera.bufferFrameCount) 幀）")
+    check(camera.delayedImage == nil, "恢復後延遲時間未到之前不顯示中斷前的畫面")
+    await wait(2.2)
+    let afterResume = since(resumeAt + 2.6).filter { !$0.isNil }
+    let resumeErr = afterResume.compactMap { u in u.contentTime.map { abs(wrappedDiff(u.at - 2.0, $0)) } }.max() ?? 99
+    check(resumeErr < 0.12, "恢復後延遲畫面仍準確是 2 秒前（最大誤差 \(fmt(resumeErr, 3)) 秒）")
+    check(!camera.isStalled, "恢復後「相機暫停中」狀態解除")
+
+    for _ in 0..<3 { camera.noteDroppedFrame(reason: "OutOfBuffers") }   // must be harmless
+
+    // ── Phase 4: save through the real save path ───────────────────────────
+    _ = fake.takeMaxGap()
+    await wait(2.2)                       // 2 s of footage whose regularity we know
+    let feedGap = fake.takeMaxGap()
+    let dir = ClipStore.clipsDirectory
+    let before = Set((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? [])
+    camera.saveRecentFrames(duration: 2.0)
+    check(camera.isSaving, "按下儲存後進入儲存中狀態")
+    for _ in 0..<100 where camera.isSaving { await wait(0.1) }
+    check(!camera.isSaving, "儲存會結束（不會卡在儲存中）")
+    check(camera.showSuccess && camera.saveError == nil, "儲存成功旗標正確")
+    let after = Set((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? [])
+    let new = after.subtracting(before)
+    check(new.count == 1, "片段庫多了一個檔案")
+    if let name = new.first {
+        let url = dir.appendingPathComponent(name)
+        let info = await ClipMetadata.read(from: url)
+        let fields = info.map(ClipMetadata.fields(of:)) ?? [:]
+        check(fields["fps"] == "30" && fields["output"] != nil, "儲存的影片帶有診斷資訊（\(info ?? "無")）")
+        if feedGap < 0.05 {
+            // The fake camera is paced by Thread.sleep, so a frame can land a few ms
+            // late and be held once; a real camera's hardware timestamps don't jitter.
+            let held = Int(fields["held"] ?? "") ?? 99
+            check(held <= 2, "送幀穩定時幾乎沒有補幀（補了 \(held) 幀）")
+        } else {
+            print("    （測試機送幀不穩，最大間隔 \(fmt(feedGap, 3)) 秒，略過補幀數檢查）")
+        }
+        if let (samples, duration, _) = try? await readSamples(url: url) {
+            check(abs(duration - 2.0) < 0.15, "儲存的影片長度 ≈ 2 秒（實得 \(fmt(duration))）")
+            check(samples.count >= 58 && samples.count <= 63, "30fps × 2 秒 ≈ 60 幀（實得 \(samples.count)）")
+        } else { check(false, "儲存的影片可以讀取") }
+        try? FileManager.default.removeItem(at: url)
+    }
+
+    // ── Phase 5: leaving the camera screen ─────────────────────────────────
+    fake.stop()
+    await wait(0.2)
+    camera.stop()
+    await wait(0.5)
+    check(camera.delayedImage == nil && camera.realtimeImage == nil, "離開拍攝頁後畫面清空")
+    check(camera.bufferFrameCount == 0 && !camera.isRunning, "離開拍攝頁後緩衝釋放、狀態為停止")
+    camera.saveRecentFrames(duration: 5)
+    check(!camera.isSaving, "停止後沒有畫面可存，不會進入儲存中")
+    bag.removeAll()
+}

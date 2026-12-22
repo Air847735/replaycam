@@ -18,8 +18,8 @@ enum SkeletonVideoExporter {
         let outputSize = CGSize(width: abs(videoSize.width), height: abs(videoSize.height))
 
         // Reader
-        let reader = try AVAssetReader(asset: asset)
-        let readerOutput = AVAssetReaderTrackOutput(track: track, outputSettings: [
+        nonisolated(unsafe) let reader = try AVAssetReader(asset: asset)
+        nonisolated(unsafe) let readerOutput = AVAssetReaderTrackOutput(track: track, outputSettings: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
         ])
         readerOutput.alwaysCopiesSampleData = false
@@ -30,7 +30,7 @@ enum SkeletonVideoExporter {
         let outURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("skeleton_\(Int(Date().timeIntervalSince1970)).mp4")
         try? FileManager.default.removeItem(at: outURL)
-        let writer = try AVAssetWriter(outputURL: outURL, fileType: .mp4)
+        nonisolated(unsafe) let writer = try AVAssetWriter(outputURL: outURL, fileType: .mp4)
 
         let videoSettings: [String: Any] = [
             AVVideoCodecKey: AVVideoCodecType.h264,
@@ -38,10 +38,10 @@ enum SkeletonVideoExporter {
             AVVideoHeightKey: Int(outputSize.height),
             AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 8_000_000]
         ]
-        let writerInput = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings)
+        nonisolated(unsafe) let writerInput = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings)
         writerInput.expectsMediaDataInRealTime = false
 
-        let adaptor = AVAssetWriterInputPixelBufferAdaptor(
+        nonisolated(unsafe) let adaptor = AVAssetWriterInputPixelBufferAdaptor(
             assetWriterInput: writerInput,
             sourcePixelBufferAttributes: [
                 kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
@@ -52,55 +52,85 @@ enum SkeletonVideoExporter {
         guard writer.canAdd(writerInput) else { throw ExportError.writerSetupFailed }
         writer.add(writerInput)
 
-        reader.startReading()
-        writer.startWriting()
+        guard reader.startReading() else { throw reader.error ?? ExportError.readerSetupFailed }
+        guard writer.startWriting() else { throw writer.error ?? ExportError.writerSetupFailed }
         writer.startSession(atSourceTime: .zero)
 
         let totalSeconds = duration.seconds
+        // Must be a serial queue: concurrent callbacks appending at once crash the writer.
+        let writeQueue = DispatchQueue(label: "com.replaycam.skeleton.write", qos: .userInitiated)
 
-        try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
-            writerInput.requestMediaDataWhenReady(on: .global(qos: .userInitiated)) {
-                while writerInput.isReadyForMoreMediaData {
-                    guard reader.status == .reading,
-                          let sampleBuffer = readerOutput.copyNextSampleBuffer() else {
-                        writerInput.markAsFinished()
-                        writer.finishWriting {
-                            if writer.status == .completed {
-                                cont.resume()
+        do {
+            try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
+                // Resumes exactly once — including when the writer stops part-way
+                // (app sent to the background, disk full), which used to hang forever.
+                let finish = VideoExporter.ResumeOnce(cont)
+
+                writerInput.requestMediaDataWhenReady(on: writeQueue) {
+                    while writerInput.isReadyForMoreMediaData {
+                        guard !finish.isDone else { return }
+                        guard reader.status == .reading,
+                              let sampleBuffer = readerOutput.copyNextSampleBuffer() else {
+                            if reader.status == .failed {
+                                finish.fail(reader.error ?? ExportError.readFailed)
                             } else {
-                                cont.resume(throwing: writer.error ?? ExportError.writeFailed)
+                                writerInput.markAsFinished()
+                                finish.succeed()
                             }
+                            return
                         }
-                        return
+
+                        let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
+                        let t = pts.seconds
+                        if totalSeconds > 0 { progress(t / totalSeconds) }
+
+                        // Find nearest analysis frame
+                        let analysis = analyses.min(by: { abs($0.time - t) < abs($1.time - t) })
+
+                        guard let imageBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { continue }
+
+                        // Composite skeleton onto frame
+                        let appended: Bool
+                        if let analysis, let pose = analysis.poses.first,
+                           let composited = drawSkeleton(pose, onto: imageBuffer,
+                                                         imageSize: analysis.imageSize,
+                                                         outputSize: outputSize) {
+                            appended = adaptor.append(composited, withPresentationTime: pts)
+                        } else {
+                            appended = adaptor.append(imageBuffer, withPresentationTime: pts)
+                        }
+                        if !appended {
+                            finish.fail(writer.error ?? ExportError.writeFailed)
+                            return
+                        }
                     }
-
-                    let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
-                    let t = pts.seconds
-                    if totalSeconds > 0 { progress(t / totalSeconds) }
-
-                    // Find nearest analysis frame
-                    let analysis = analyses.min(by: { abs($0.time - t) < abs($1.time - t) })
-
-                    guard let imageBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { continue }
-
-                    // Composite skeleton onto frame
-                    if let analysis, let pose = analysis.poses.first,
-                       let composited = drawSkeleton(pose, onto: imageBuffer,
-                                                     imageSize: analysis.imageSize,
-                                                     outputSize: outputSize) {
-                        adaptor.append(composited, withPresentationTime: pts)
-                    } else {
-                        adaptor.append(imageBuffer, withPresentationTime: pts)
+                    // Not ready for more. If the writer died, this block is never called again.
+                    if writer.status != .writing {
+                        finish.fail(writer.error ?? ExportError.writeFailed)
                     }
                 }
-            }
-        }
 
-        guard writer.status == .completed else {
-            throw writer.error ?? ExportError.writeFailed
+                VideoExporter.watch(writer, finish)
+            }
+
+            await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+                writer.finishWriting { cont.resume() }
+            }
+            guard writer.status == .completed else {
+                throw writer.error ?? ExportError.writeFailed
+            }
+            return outURL
+        } catch {
+            reader.cancelReading()
+            if writer.status == .writing { writer.cancelWriting() }
+            try? FileManager.default.removeItem(at: outURL)
+            throw error
         }
-        return outURL
     }
+
+    /// Created once and re-used. Building a CIContext is expensive (it sets up GPU
+    /// state); doing it for every frame made skeleton export far slower than needed.
+    private static let ciContext = CIContext()
 
     // MARK: - Draw skeleton onto a pixel buffer
 
@@ -141,8 +171,7 @@ enum SkeletonVideoExporter {
 
         // Draw source frame
         let ciImage = CIImage(cvPixelBuffer: srcBuffer)
-        let ciCtx = CIContext()
-        if let cgImg = ciCtx.createCGImage(ciImage, from: ciImage.extent) {
+        if let cgImg = ciContext.createCGImage(ciImage, from: ciImage.extent) {
             ctx.draw(cgImg, in: CGRect(origin: .zero, size: outputSize))
         }
 
@@ -206,9 +235,10 @@ enum SkeletonVideoExporter {
     }
 
     enum ExportError: LocalizedError {
-        case noVideoTrack, readerSetupFailed, writerSetupFailed, writeFailed, noPhotoPermission
+        case noVideoTrack, readerSetupFailed, writerSetupFailed, readFailed, writeFailed, noPhotoPermission
         var errorDescription: String? {
             switch self {
+            case .readFailed:         return "影片讀取失敗"
             case .noVideoTrack:       return "找不到影片軌道"
             case .readerSetupFailed:  return "無法建立影片讀取器"
             case .writerSetupFailed:  return "無法建立影片寫入器"

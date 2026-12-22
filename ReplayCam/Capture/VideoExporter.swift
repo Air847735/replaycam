@@ -77,10 +77,6 @@ enum VideoExporter {
     private static let portraitSize  = CGSize(width: 1080, height: 1920)
     private static let landscapeSize = CGSize(width: 1920, height: 1080)
 
-    /// Legacy key. MP4 never actually stored it (custom keys are dropped), so no
-    /// existing clip contains it; kept only because VideoAnalyzer still looks for it.
-    static let intrinsicsMetadataKey = "com.replaycam.cameraIntrinsics"
-
     static func export(frames: [TimestampedFrame], fps: Int32 = 30,
                        intrinsics: Data? = nil) async throws -> URL {
         guard let first = frames.first else { throw ExportError.noFrames }
@@ -208,41 +204,7 @@ enum VideoExporter {
                 }
             }
 
-            watch(writer, finish)
-        }
-    }
-
-    /// Safety net for a writer failure that happens between callbacks: without it
-    /// the export would wait forever for a callback that never comes.
-    static func watch(_ writer: AVAssetWriter, _ finish: ResumeOnce) {
-        nonisolated(unsafe) let writer = writer
-        Task.detached(priority: .utility) {
-            while !finish.isDone {
-                try? await Task.sleep(for: .milliseconds(250))
-                if writer.status == .failed || writer.status == .cancelled {
-                    finish.fail(writer.error ?? ExportError.exportFailed)
-                }
-            }
-        }
-    }
-
-    /// Resumes a continuation exactly once, from whichever thread gets there first.
-    final class ResumeOnce: @unchecked Sendable {
-        private let lock = NSLock()
-        private var continuation: CheckedContinuation<Void, Error>?
-
-        init(_ continuation: CheckedContinuation<Void, Error>) { self.continuation = continuation }
-
-        var isDone: Bool { lock.withLock { continuation == nil } }
-
-        func succeed() { take()?.resume() }
-        func fail(_ error: Error) { take()?.resume(throwing: error) }
-
-        private func take() -> CheckedContinuation<Void, Error>? {
-            lock.withLock {
-                defer { continuation = nil }
-                return continuation
-            }
+            AssetWriterWatchdog.watch(writer, finish)
         }
     }
 

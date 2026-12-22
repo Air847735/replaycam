@@ -70,9 +70,11 @@ actor VideoAnalyzer {
     // approximation in PoseDetector. New clips do carry the intrinsics (see
     // ClipMetadata in VideoExporter.swift); switching analysis over to them changes
     // the 3D results and should be validated on a real device first.
+    private static let legacyIntrinsicsKey = "com.replaycam.cameraIntrinsics"
+
     private func loadIntrinsics(from asset: AVURLAsset) async -> Data? {
         guard let items = try? await asset.load(.metadata) else { return nil }
-        let key = VideoExporter.intrinsicsMetadataKey
+        let key = Self.legacyIntrinsicsKey
         guard let item = items.first(where: { ($0.key as? String) == key }),
               let base64 = try? await item.load(.stringValue) else { return nil }
         return Data(base64Encoded: base64)

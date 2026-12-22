@@ -64,7 +64,7 @@ enum SkeletonVideoExporter {
             try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
                 // Resumes exactly once — including when the writer stops part-way
                 // (app sent to the background, disk full), which used to hang forever.
-                let finish = VideoExporter.ResumeOnce(cont)
+                let finish = ResumeOnce(cont)
 
                 writerInput.requestMediaDataWhenReady(on: writeQueue) {
                     while writerInput.isReadyForMoreMediaData {
@@ -110,7 +110,7 @@ enum SkeletonVideoExporter {
                     }
                 }
 
-                VideoExporter.watch(writer, finish)
+                AssetWriterWatchdog.watch(writer, finish)
             }
 
             await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in

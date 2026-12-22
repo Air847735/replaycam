@@ -29,6 +29,7 @@ struct Harness {
         await testPoseDetector()
         await testExportFailure()
         await testClipSaver()
+        await testClipImport()
         testDisplayDecode()
         await testFrameProcessor()
         await testCaptureEvents()

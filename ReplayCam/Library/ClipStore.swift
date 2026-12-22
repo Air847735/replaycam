@@ -7,6 +7,9 @@ nonisolated struct SavedClip: Identifiable {
     var id: String { url.lastPathComponent }
     let url: URL
     let date: Date
+
+    /// Brought in from Photos or Files rather than recorded here.
+    var isImported: Bool { ClipImporter.isImportedFileName(id) }
 }
 
 nonisolated struct ClipFolder: Identifiable, Codable {
@@ -47,6 +50,32 @@ final class ClipStore: ObservableObject {
         FileManager.default
             .urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("ReplayCamClips", isDirectory: true)
+    }
+
+    // MARK: - Which files are clips
+
+    /// The file types the library lists: what the app records (`.mp4`) and what an
+    /// imported video may be (`.mov`, `.m4v`). Upper or lower case.
+    static nonisolated let clipFileExtensions: Set<String> = ["mp4", "mov", "m4v"]
+
+    static nonisolated func isClipFile(_ url: URL) -> Bool {
+        clipFileExtensions.contains(url.pathExtension.lowercased())
+    }
+
+    /// Every clip in `directory`, newest first.
+    static nonisolated func listClips(in directory: URL) -> [SavedClip] {
+        guard let files = try? FileManager.default.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: [.creationDateKey],
+            options: .skipsHiddenFiles
+        ) else { return [] }
+        return files
+            .filter(isClipFile)
+            .map { url in
+                let values = try? url.resourceValues(forKeys: [.creationDateKey])
+                return SavedClip(url: url, date: values?.creationDate ?? Date())
+            }
+            .sorted { $0.date > $1.date }
     }
 
     // MARK: - Init
@@ -147,19 +176,7 @@ final class ClipStore: ObservableObject {
     private func refreshAsync() async {
         let dir = Self.clipsDirectory
         let newClips: [SavedClip] = await Task.detached(priority: .utility) {
-            let fm = FileManager.default
-            guard let files = try? fm.contentsOfDirectory(
-                at: dir,
-                includingPropertiesForKeys: [.creationDateKey],
-                options: .skipsHiddenFiles
-            ) else { return [] }
-            return files
-                .filter { $0.pathExtension == "mp4" }
-                .compactMap { url -> SavedClip? in
-                    let vals = try? url.resourceValues(forKeys: [.creationDateKey])
-                    return SavedClip(url: url, date: vals?.creationDate ?? Date())
-                }
-                .sorted { $0.date > $1.date }
+            ClipStore.listClips(in: dir)
         }.value
         self.clips = newClips
     }

@@ -23,7 +23,8 @@ APP_NAMES=(CameraManager.swift SkeletonVideoExporter.swift PoseDetector.swift Vi
            Comparable+Clamped.swift ClipGrouping.swift TimeFormat.swift
            ScrubberMath.swift AngleSeries.swift PoseModel.swift JointAngles.swift SkeletonRenderer.swift
            CaptureScreenMath.swift ClipSaver.swift FrameTiming.swift FrameProcessor.swift
-           CaptureMessages.swift CaptureEventMonitor.swift CaptureSessionController.swift)
+           CaptureMessages.swift CaptureEventMonitor.swift CaptureSessionController.swift
+           ClipImporter.swift)
 APP_FILES=()
 for name in $APP_NAMES; do
   found=$(find "$SRC" -name "$name" -type f | head -1)

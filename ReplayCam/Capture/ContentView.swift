@@ -3,10 +3,10 @@ import SwiftUI
 
 struct ContentView: View {
     @StateObject private var camera = CameraManager()
-    @AppStorage("defaultDelay") private var defaultDelay: Double = 3.0
-    @AppStorage("recordingFPS") private var recordingFPS: Int = 30
-    @AppStorage("defaultCamera") private var defaultCamera: String = "back"
-    @State private var selectedDelay: Double = 3.0   // local copy, does not write back to AppStorage
+    @AppStorage(AppSettings.Key.defaultDelay) private var defaultDelay: Double = AppSettings.defaultDelay
+    @AppStorage(AppSettings.Key.recordingFPS) private var recordingFPS: Int = AppSettings.defaultRecordingFPS
+    @AppStorage(AppSettings.Key.defaultCamera) private var defaultCamera: String = AppSettings.defaultCamera
+    @State private var selectedDelay: Double = AppSettings.defaultDelay   // local copy, does not write back to AppStorage
     @State private var saveDuration: Double = 10.0
     @State private var isMirrored: Bool = false
 
@@ -116,7 +116,7 @@ struct ContentView: View {
             selectedDelay = defaultDelay
             camera.setDelay(selectedDelay)
             camera.applyFPSSetting(recordingFPS)
-            camera.cameraPosition = (defaultCamera == "front") ? .front : .back
+            camera.cameraPosition = (defaultCamera == AppSettings.Camera.front) ? .front : .back
             isMirrored = false
             camera.checkPermissions()
             saveDuration = min(saveDuration, saveRange.upperBound)

@@ -1,9 +1,9 @@
 import SwiftUI
 
 struct SettingsView: View {
-    @AppStorage("defaultDelay") private var defaultDelay: Double = 3.0
-    @AppStorage("recordingFPS") private var recordingFPS: Int = 30
-    @AppStorage("defaultCamera") private var defaultCamera: String = "back"
+    @AppStorage(AppSettings.Key.defaultDelay) private var defaultDelay: Double = AppSettings.defaultDelay
+    @AppStorage(AppSettings.Key.recordingFPS) private var recordingFPS: Int = AppSettings.defaultRecordingFPS
+    @AppStorage(AppSettings.Key.defaultCamera) private var defaultCamera: String = AppSettings.defaultCamera
     @ObservedObject private var store = ClipStore.shared
     @State private var showDeleteConfirm = false
 
@@ -53,8 +53,8 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         Label("預設鏡頭", systemImage: "camera")
                         Picker("", selection: $defaultCamera) {
-                            Text("後鏡頭").tag("back")
-                            Text("前鏡頭").tag("front")
+                            Text("後鏡頭").tag(AppSettings.Camera.back)
+                            Text("前鏡頭").tag(AppSettings.Camera.front)
                         }
                         .pickerStyle(.segmented)
                         Text("開啟拍攝時預設使用的鏡頭")

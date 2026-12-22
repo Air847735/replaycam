@@ -32,49 +32,12 @@ final class CameraManager: NSObject, ObservableObject {
     nonisolated(unsafe) var cameraPosition: AVCaptureDevice.Position = .back
 
     nonisolated private static let log = Logger(subsystem: "com.tiss.ReplayCam", category: "camera")
-    nonisolated private static let jpegQualityKey = CIImageRepresentationOption(
-        rawValue: kCGImageDestinationLossyCompressionQuality as String
-    )
-    /// A pause between frames longer than this counts as an interruption.
-    nonisolated private static let gapLimit: TimeInterval = 1.0
     /// How much history survives a memory warning.
     private static let memoryWarningKeepSeconds: TimeInterval = 15
 
-    private let frameBuffer = FrameBuffer()
-    private let ciContext = CIContext(options: [.useSoftwareRenderer: false])
-
-    /// Screen refresh targets. Updates are tied to camera frames ("every Nth frame")
-    /// rather than to a timer, so they stay perfectly even: a time threshold that
-    /// doesn't divide the camera's frame interval silently skips frames.
-    nonisolated private static let delayedDisplayFPS  = 30
-    nonisolated private static let realtimeDisplayFPS = 15
-    private let decodeQueue  = DispatchQueue(label: "com.replaycam.decode",  qos: .userInitiated)
+    /// The per-frame work: buffering the frames and producing the two pictures.
+    private let frames = FrameProcessor()
     private let sessionQueue = DispatchQueue(label: "com.replaycam.session", qos: .userInitiated)
-    private let frameQueue   = DispatchQueue(label: "com.replaycam.frames",  qos: .userInteractive)
-
-    // ── State shared between the camera thread and the main thread ──────────
-    private struct SharedState {
-        var delaySeconds: Double = 3.0
-        /// When the most recent frame arrived (0 = none since the camera started).
-        var lastArrival: TimeInterval = 0
-        var intrinsics: Data?
-        /// Frame rate the camera is really running at.
-        var captureFPS: Int32 = 30
-    }
-    private let shared = OSAllocatedUnfairLock(initialState: SharedState())
-
-    // ── Touched only on the camera thread (`frameQueue`) ────────────────────
-    nonisolated(unsafe) private var lastFrameTimestamp: TimeInterval = 0
-    nonisolated(unsafe) private var frameCount = 0
-    /// Whether the delayed picture is currently on screen.
-    nonisolated(unsafe) private var delayedShown = false
-    nonisolated(unsafe) private var droppedSinceReport = 0
-    nonisolated(unsafe) private var lastDropReport: TimeInterval = 0
-
-    /// True while a delayed picture is being decoded. If decoding ever falls behind,
-    /// the next frame is skipped instead of queueing up (which would add extra,
-    /// growing delay on top of the one the user chose).
-    private let decodeBusy = OSAllocatedUnfairLock(initialState: false)
 
     // ── Touched only on `sessionQueue` ──────────────────────────────────────
     nonisolated(unsafe) private var captureSession: AVCaptureSession?
@@ -82,6 +45,12 @@ final class CameraManager: NSObject, ObservableObject {
 
     private var bufferTimer: AnyCancellable?
     private var observers: [NSObjectProtocol] = []
+
+    override init() {
+        super.init()
+        frames.onLivePicture = { [weak self] picture in self?.realtimeImage = picture }
+        frames.onDelayedPicture = { [weak self] picture in self?.delayedImage = picture }
+    }
 
     // MARK: - Public API
 
@@ -100,20 +69,17 @@ final class CameraManager: NSObject, ObservableObject {
     }
 
     func setDelay(_ seconds: Double) {
-        shared.withLock { $0.delaySeconds = seconds }
-        if seconds > frameBuffer.duration { delayedImage = nil }
+        frames.delaySeconds = seconds
+        if seconds > frames.buffer.duration { delayedImage = nil }
     }
 
     func saveRecentFrames(duration: TimeInterval) {
         guard !isSaving else { return }
-        let now = CaptureClock.now
-        let frames = frameBuffer.frames(since: now - duration)
-        guard !frames.isEmpty else { return }
+        let recent = frames.buffer.frames(since: CaptureClock.now - duration)
+        guard !recent.isEmpty else { return }
 
         isSaving = true
-        let (capturedIntrinsics, fps) = shared.withLock { ($0.intrinsics, $0.captureFPS) }
-
-        ClipSaver.save(frames: frames, fps: fps, intrinsics: capturedIntrinsics) { [weak self] failure in
+        ClipSaver.save(frames: recent, fps: frames.captureFPS, intrinsics: frames.intrinsics) { [weak self] failure in
             self?.isSaving = false
             self?.saveError = failure
             self?.showSuccess = (failure == nil)
@@ -163,18 +129,16 @@ final class CameraManager: NSObject, ObservableObject {
 
     /// Frees memory by keeping only the most recent part of the buffer.
     func trimBuffer(toLast seconds: TimeInterval) {
-        frameBuffer.trimToLastSeconds(seconds)
-        ciContext.clearCaches()
+        frames.trim(toLast: seconds)
     }
 
     // MARK: - Status
 
     private func refreshStatus() {
-        bufferFrameCount = frameBuffer.count
-        bufferDuration   = frameBuffer.duration
+        bufferFrameCount = frames.buffer.count
+        bufferDuration   = frames.buffer.duration
 
-        let lastArrival = shared.withLock { $0.lastArrival }
-        let stalled = lastArrival > 0 && CaptureClock.now - lastArrival > Self.gapLimit
+        let stalled = FrameTiming.isStalled(lastArrival: frames.lastArrival, now: CaptureClock.now)
         if stalled {
             // Never leave a frozen picture on screen looking like live video.
             if delayedImage != nil { delayedImage = nil }
@@ -233,8 +197,7 @@ final class CameraManager: NSObject, ObservableObject {
                 Self.log.error("lockForConfiguration failed: \(error.localizedDescription)")
             }
             let fps = chosenFPS
-            self.shared.withLock { $0.captureFPS = Int32(fps) }
-            self.frameBuffer.configure(maxDuration: CaptureFormatPicker.bufferSeconds(for: fps), fps: fps)
+            self.frames.configure(fps: fps)
 
             let dims = CMVideoFormatDescriptionGetDimensions(device.activeFormat.formatDescription)
             Self.log.info("camera format \(dims.width)x\(dims.height) @ \(fps)fps (requested \(requested))")
@@ -242,7 +205,7 @@ final class CameraManager: NSObject, ObservableObject {
             let output = AVCaptureVideoDataOutput()
             output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
             output.alwaysDiscardsLateVideoFrames = true
-            output.setSampleBufferDelegate(self, queue: self.frameQueue)
+            output.setSampleBufferDelegate(self, queue: self.frames.queue)
 
             guard session.canAddOutput(output) else {
                 Task { @MainActor in self.errorMessage = "無法建立影片輸出" }
@@ -285,14 +248,8 @@ final class CameraManager: NSObject, ObservableObject {
         captureSession?.stopRunning()
         captureSession = nil
         videoConnection = nil
-        // Wait for any frame still being processed, then reset on the camera thread.
-        frameQueue.sync {
-            frameBuffer.clear()
-            lastFrameTimestamp = 0
-            frameCount = 0
-            shared.withLock { $0.lastArrival = 0; $0.intrinsics = nil }
-            clearPictures()
-        }
+        // Waits for any frame still being processed.
+        frames.reset()
     }
 
     // MARK: - Notifications
@@ -411,124 +368,16 @@ extension CameraManager: AVCaptureVideoDataOutputSampleBufferDelegate {
         noteDroppedFrame(reason: reason)
     }
 
-    /// Counts dropped frames and reports them in the log at most every 5 seconds.
+    /// Counts a frame the system discarded. Separate from the delegate method so
+    /// tests can call it without a real camera.
     nonisolated func noteDroppedFrame(reason: String?) {
-        droppedSinceReport += 1
-        let now = CaptureClock.now
-        guard now - lastDropReport >= 5 else { return }
-        Self.log.warning("camera dropped \(self.droppedSinceReport) frame(s) since last report, reason: \(reason ?? "unknown"), thermal state: \(ProcessInfo.processInfo.thermalState.rawValue)")
-        droppedSinceReport = 0
-        lastDropReport = now
+        frames.noteDroppedFrame(reason: reason)
     }
 
     /// Handles one camera frame: stores it in the rolling buffer and refreshes the
     /// live and delayed pictures. Separate from the delegate method so tests can
     /// feed frames without a real camera.
     nonisolated func process(_ sampleBuffer: CMSampleBuffer) {
-        guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
-
-        // Camera intrinsics (available when enabled on the connection)
-        let intrinsics = CMGetAttachment(
-            sampleBuffer,
-            key: kCMSampleBufferAttachmentKey_CameraIntrinsicMatrix,
-            attachmentModeOut: nil
-        ) as? Data
-
-        // `now` drives UI throttling and the delay lookup; `captureTime` is when the
-        // frame was really captured. Both are on the host clock. If the PTS ever looks
-        // implausible (different clock), fall back to arrival time.
-        let now = CaptureClock.now
-        let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds
-        var captureTime = (pts.isFinite && abs(now - pts) < 1.0) ? pts : now
-
-        // The camera stopped for a while (interruption, background, …). What is in
-        // the buffer no longer leads up to "now", so start collecting afresh rather
-        // than showing or saving footage with a hole in it.
-        if lastFrameTimestamp > 0, captureTime - lastFrameTimestamp > Self.gapLimit {
-            frameBuffer.clear()
-            clearPictures()
-        }
-        // Never let timestamps go backwards — FrameBuffer relies on ascending order.
-        if captureTime <= lastFrameTimestamp { captureTime = lastFrameTimestamp + 0.0001 }
-        lastFrameTimestamp = captureTime
-
-        let (delaySeconds, captureFPS) = shared.withLock { state -> (Double, Int) in
-            state.lastArrival = now
-            if let intrinsics { state.intrinsics = intrinsics }
-            return (state.delaySeconds, Int(state.captureFPS))
-        }
-
-        let ciImage = CIImage(cvPixelBuffer: pixelBuffer)
-        let colorSpace = CGColorSpaceCreateDeviceRGB()
-
-        guard let jpeg = ciContext.jpegRepresentation(
-            of: ciImage, colorSpace: colorSpace,
-            options: [Self.jpegQualityKey: 0.45]
-        ) else { return }
-        frameBuffer.append(TimestampedFrame(jpegData: jpeg, timestamp: captureTime))
-
-        frameCount += 1
-        if frameCount % 300 == 0 { ciContext.clearCaches() }
-
-        // Live preview: every Nth frame (15/s).
-        if frameCount % max(1, captureFPS / Self.realtimeDisplayFPS) == 0 {
-            autoreleasepool {
-                let extent = ciImage.extent
-                let scale = 600.0 / max(extent.width, extent.height)
-                let small = ciImage.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
-                if let cg = ciContext.createCGImage(small, from: small.extent) {
-                    nonisolated(unsafe) let thumb = UIImage(cgImage: cg)
-                    DispatchQueue.main.async { [weak self] in
-                        MainActor.assumeIsolated { self?.realtimeImage = thumb }
-                    }
-                }
-            }
-        }
-
-        // Delayed picture: every Nth frame (30/s).
-        if frameCount % max(1, captureFPS / Self.delayedDisplayFPS) == 0 {
-            if let frame = frameBuffer.findFrame(nearTimestamp: now - delaySeconds) {
-                delayedShown = true
-                let alreadyDecoding = decodeBusy.withLock { busy -> Bool in
-                    defer { busy = true }
-                    return busy
-                }
-                if !alreadyDecoding {
-                    decodeQueue.async { [weak self] in
-                        guard let self else { return }
-                        defer { self.decodeBusy.withLock { $0 = false } }
-                        autoreleasepool {
-                            guard let image = UIImage(data: frame.jpegData)?.decodedForDisplay(maxDimension: 1920) else { return }
-                            nonisolated(unsafe) let delayed = image
-                            DispatchQueue.main.async {
-                                MainActor.assumeIsolated { self.delayedImage = delayed }
-                            }
-                        }
-                    }
-                }
-            } else if delayedShown {
-                // The buffer no longer has a frame that old (it was trimmed, or the
-                // delay was raised). Show the countdown instead of a frozen picture.
-                clearDelayedPicture()
-            }
-        }
-    }
-
-    /// Removes the delayed picture. Goes through `decodeQueue` so it lands after
-    /// any picture that is still being decoded.
-    nonisolated private func clearDelayedPicture() {
-        delayedShown = false
-        decodeQueue.async { [weak self] in
-            DispatchQueue.main.async {
-                MainActor.assumeIsolated { self?.delayedImage = nil }
-            }
-        }
-    }
-
-    nonisolated private func clearPictures() {
-        clearDelayedPicture()
-        DispatchQueue.main.async { [weak self] in
-            MainActor.assumeIsolated { self?.realtimeImage = nil }
-        }
+        frames.process(sampleBuffer)
     }
 }

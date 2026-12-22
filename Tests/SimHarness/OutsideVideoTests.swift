@@ -3,7 +3,8 @@ import UIKit
 import VideoToolbox
 
 // Videos that were not recorded by the app: phone-camera clips with a rotation
-// flag, sizes other than 1080×1920, and HDR colours.
+// flag, sizes other than 1080×1920, HDR colours, and camcorder formats whose
+// stored frames are not what is shown (non-square pixels, an unused border).
 
 /// The rotation flag an iPhone camera writes when it is held upright: the stored
 /// frames are landscape and are turned a quarter clockwise when played.
@@ -87,6 +88,11 @@ struct Bitmap {
     }
     func isGreen(_ x: Double, _ y: Double) -> Bool { let c = rgb(x, y); return c.1 > 170 && c.0 < 110 && c.2 < 110 }
     func isWhite(_ x: Double, _ y: Double) -> Bool { let c = rgb(x, y); return c.0 > 200 && c.1 > 200 && c.2 > 200 }
+    func isRed(_ x: Double, _ y: Double) -> Bool { let c = rgb(x, y); return c.0 > 170 && c.1 < 110 && c.2 < 110 }
+    /// The blue of the drawn person's shirt (and not the lighter blue of a bone).
+    func isShirt(_ x: Double, _ y: Double) -> Bool {
+        let c = rgb(x, y); return c.2 > 120 && c.2 > c.0 + 60 && c.2 > c.1 + 40 && c.1 < 150
+    }
     /// The green corner mark is in the top-left corner and in no other corner.
     var markIsTopLeft: Bool {
         isGreen(0.04, 0.02) && !isGreen(0.96, 0.02) && !isGreen(0.04, 0.98) && !isGreen(0.96, 0.98)
@@ -97,6 +103,24 @@ struct Bitmap {
             return abs(a.0 - b.0) <= tolerance && abs(a.1 - b.1) <= tolerance && abs(a.2 - b.2) <= tolerance
         }
     }
+    /// How much of the picture differs from `other`: the share of a 60×60 grid of
+    /// points at which the colours are not close. The two may differ in size.
+    func shareDiffering(from other: Bitmap) -> Double {
+        let side = 60
+        var differing = 0
+        for row in 0..<side {
+            for column in 0..<side where !isClose(to: other, at: [((Double(column) + 0.5) / Double(side),
+                                                                   (Double(row) + 0.5) / Double(side))]) {
+                differing += 1
+            }
+        }
+        return Double(differing) / Double(side * side)
+    }
+    /// The same picture as `other`, give or take a skeleton drawn on it (a skeleton
+    /// covers well under 1% of the picture). A picture that is shifted, squeezed or
+    /// turned, or that shows a border it should not, differs at many more points.
+    func showsSamePicture(as other: Bitmap) -> Bool { shareDiffering(from: other) < 0.03 }
+    func percentDiffering(from other: Bitmap) -> String { String(format: "%.1f%%", shareDiffering(from: other) * 100) }
 }
 
 /// One frame of a video. `asPlayed` applies the rotation flag, as a player does;
@@ -106,6 +130,23 @@ func videoFrame(of url: URL, at seconds: Double, asPlayed: Bool) async -> CGImag
     generator.appliesPreferredTrackTransform = asPlayed
     generator.requestedTimeToleranceBefore = .zero; generator.requestedTimeToleranceAfter = .zero
     return try? generator.copyCGImage(at: CMTime(seconds: seconds, preferredTimescale: 600), actualTime: nil)
+}
+
+/// The size of the frames as they are stored in the file — before the pixel
+/// shape, the unused border and the rotation flag are taken into account.
+func storedFrameSize(of url: URL) async -> CGSize? {
+    guard let track = try? await AVURLAsset(url: url).loadTracks(withMediaType: .video).first,
+          let format = try? await track.load(.formatDescriptions).first else { return nil }
+    let stored = CMVideoFormatDescriptionGetDimensions(format)
+    return CGSize(width: Int(stored.width), height: Int(stored.height))
+}
+
+/// `picture` drawn to fill `size` exactly, squeezed if the shapes differ.
+func fitted(_ picture: CGImage, into size: CGSize) -> CGImage {
+    let fmt = UIGraphicsImageRendererFormat(); fmt.scale = 1; fmt.opaque = true
+    return UIGraphicsImageRenderer(size: size, format: fmt).image { _ in
+        UIImage(cgImage: picture).draw(in: CGRect(origin: .zero, size: size))
+    }.cgImage!
 }
 
 func testOutsideVideos() async {
@@ -118,6 +159,7 @@ func testOutsideVideos() async {
     try? fm.createDirectory(at: work, withIntermediateDirectories: true)
     defer { try? fm.removeItem(at: work) }
     func size(_ image: CGImage?) -> String { image.map { "\($0.width)×\($0.height)" } ?? "讀不到" }
+    func dimensions(_ size: CGSize?) -> String { size.map { "\(Int($0.width))×\(Int($0.height))" } ?? "讀不到" }
     /// Points away from the person, the skeleton and the corner mark.
     let backgroundPoints: [(Double, Double)] = [(0.1, 0.5), (0.9, 0.5), (0.5, 0.95), (0.85, 0.1)]
 
@@ -149,7 +191,17 @@ func testOutsideVideos() async {
         let joint = analyses.nearest(to: 0.3)?.poses.first?.keypoints[CocoKeypoint.leftShoulder.rawValue]
         return (Double(joint?.x ?? 0), Double(joint?.y ?? 0))
     }
-    let shoulder = foundShoulder(analyses)
+    /// The middle of the body the analysis found: half-way between the shoulders
+    /// and the hips. No bone crosses it, so the skeleton video shows the person's
+    /// shirt there — but only if the picture under the skeleton is where the
+    /// skeleton is. (A joint dot alone says nothing about the picture: it is drawn
+    /// at the found position whatever is underneath.)
+    func foundTorso(_ analyses: [FrameAnalysis]) -> (x: Double, y: Double) {
+        guard let joints = analyses.nearest(to: 0.3)?.poses.first?.keypoints else { return (0, 0) }
+        let corners = [CocoKeypoint.leftShoulder, .rightShoulder, .leftHip, .rightHip].map { joints[$0.rawValue] }
+        return (corners.map { Double($0.x) }.reduce(0, +) / 4, corners.map { Double($0.y) }.reduce(0, +) / 4)
+    }
+    let shoulder = foundShoulder(analyses), torso = foundTorso(analyses)
     do {
         let out = try await SkeletonVideoExporter.export(url: phoneClip, analyses: analyses) { _ in }
         let frame = await videoFrame(of: out, at: 0.3, asPlayed: true)
@@ -158,9 +210,11 @@ func testOutsideVideos() async {
               "骨架影片的尺寸是轉正後的 1080×1920（實際 \(size(frame))）")
         if let pixels = Bitmap(frame) {
             check(pixels.markIsTopLeft, "骨架影片的畫面是正的：綠色記號在左上角")
-            check(pixels.isClose(to: playedPixels, at: backgroundPoints), "畫面內容和播放原片時看到的一樣，沒有被壓扁或轉向")
-            check(pixels.isWhite(shoulder.x, shoulder.y) && !playedPixels.isWhite(shoulder.x, shoulder.y),
-                  "骨架畫在人身上：肩膀的位置有關節白點")
+            check(pixels.showsSamePicture(as: playedPixels),
+                  "畫面內容和播放原片時看到的一樣，沒有被壓扁、移位或轉向（整張比對，只有 \(pixels.percentDiffering(from: playedPixels)) 不同：畫上去的骨架）")
+            check(pixels.isWhite(shoulder.x, shoulder.y) && !playedPixels.isWhite(shoulder.x, shoulder.y)
+                  && pixels.isShirt(torso.x, torso.y),
+                  "骨架畫在人身上：肩膀的位置有關節白點，骨架中間露出的是這個人的上衣")
         } else { check(false, "骨架影片讀得回來") }
         let (samples, duration, _) = try await readSamples(url: out)
         check(samples.count == 6 && abs(duration - 0.6) < 0.02, "幀數與長度和原片相同（\(samples.count) 幀／\(String(format: "%.2f", duration)) 秒）")
@@ -173,7 +227,7 @@ func testOutsideVideos() async {
         let out = try await SkeletonVideoExporter.export(url: phoneClip, analyses: nobody) { _ in }
         let frame = await videoFrame(of: out, at: 0.3, asPlayed: true)
         if let pixels = Bitmap(frame) {
-            check(size(frame) == "1080×1920" && pixels.markIsTopLeft && pixels.isClose(to: playedPixels, at: backgroundPoints)
+            check(size(frame) == "1080×1920" && pixels.markIsTopLeft && pixels.showsSamePicture(as: playedPixels)
                   && !pixels.isWhite(shoulder.x, shoulder.y),
                   "沒有辨識到人的畫面一樣會轉正（尺寸 \(size(frame))），只是不畫骨架")
         } else { check(false, "沒有辨識到人時，骨架影片讀得回來") }
@@ -198,11 +252,11 @@ func testOutsideVideos() async {
               "縮小後關節位置（比例值）不受影響")
         let out = try await SkeletonVideoExporter.export(url: largeClip, analyses: found) { _ in }
         let frame = await videoFrame(of: out, at: 0.2, asPlayed: true)
-        let dot = foundShoulder(found)
+        let dot = foundShoulder(found), body = foundTorso(found)
         if let pixels = Bitmap(frame), let largePlayed {
             check(size(frame) == "1080×1920", "骨架影片縮到長邊 1920：1080×1920（實際 \(size(frame))）")
-            check(pixels.markIsTopLeft && pixels.isClose(to: largePlayed, at: backgroundPoints) && pixels.isWhite(dot.x, dot.y),
-                  "縮小後畫面是正的、內容相同，骨架畫在人身上")
+            check(pixels.markIsTopLeft && pixels.showsSamePicture(as: largePlayed) && pixels.isWhite(dot.x, dot.y)
+                  && pixels.isShirt(body.x, body.y), "縮小後畫面是正的、內容相同，骨架畫在人身上")
         } else { check(false, "大影片的骨架影片讀得回來") }
         try? fm.removeItem(at: out)
     } catch { check(false, "大影片：\(error)") }
@@ -220,10 +274,11 @@ func testOutsideVideos() async {
               "橫式的大影片（2560×1440）：縮到 1920×1080 分析，位置正確")
         let out = try await SkeletonVideoExporter.export(url: wideClip, analyses: found) { _ in }
         let frame = await videoFrame(of: out, at: 0.2, asPlayed: true)
-        let dot = foundShoulder(found)
+        let dot = foundShoulder(found), body = foundTorso(found)
         if let pixels = Bitmap(frame), let widePlayed {
-            check(size(frame) == "1920×1080" && pixels.markIsTopLeft && pixels.isClose(to: widePlayed, at: backgroundPoints)
-                  && pixels.isWhite(dot.x, dot.y), "骨架影片是 1920×1080，畫面與骨架位置正確（實際 \(size(frame))）")
+            check(size(frame) == "1920×1080" && pixels.markIsTopLeft && pixels.showsSamePicture(as: widePlayed)
+                  && pixels.isWhite(dot.x, dot.y) && pixels.isShirt(body.x, body.y),
+                  "骨架影片是 1920×1080，畫面與骨架位置正確（實際 \(size(frame))）")
         } else { check(false, "橫式大影片的骨架影片讀得回來") }
         try? fm.removeItem(at: out)
     } catch { check(false, "橫式大影片：\(error)") }
@@ -268,13 +323,85 @@ func testOutsideVideos() async {
                   "\(item.name)：分析用轉正後的畫面，關節位置正確")
             let out = try await SkeletonVideoExporter.export(url: clip, analyses: found) { _ in }
             let frame = await videoFrame(of: out, at: 0.2, asPlayed: true)
-            let dot = foundShoulder(found)
+            let dot = foundShoulder(found), body = foundTorso(found)
             if let pixels = Bitmap(frame) {
-                check(size(frame) == shownSize && pixels.markIsTopLeft && pixels.isClose(to: playedPixels, at: backgroundPoints)
-                      && pixels.isWhite(dot.x, dot.y),
+                check(size(frame) == shownSize && pixels.markIsTopLeft && pixels.showsSamePicture(as: playedPixels)
+                      && pixels.isWhite(dot.x, dot.y) && pixels.isShirt(body.x, body.y),
                       "\(item.name)：骨架影片是正的 \(shownSize)，骨架畫在人身上（實際 \(size(frame))）")
             } else { check(false, "\(item.name)：骨架影片讀得回來") }
             try? fm.removeItem(at: out)
+        } catch { check(false, "\(item.name)：\(error)") }
+    }
+
+    // ── Stored frames that are not what is shown: non-square pixels, an unused border ──
+    // Camcorder and broadcast formats. A player stretches the stored frame to the
+    // shape it is shown in and leaves the border out; the skeleton video must too.
+    func pixelShape(_ horizontal: Int, _ vertical: Int) -> [String: Any] {
+        [AVVideoPixelAspectRatioKey: [AVVideoPixelAspectRatioHorizontalSpacingKey: horizontal,
+                                      AVVideoPixelAspectRatioVerticalSpacingKey: vertical]]
+    }
+    let dvShown = CGSize(width: 854, height: 480)
+    let dvFigure = DrawnFigure.standing(centreX: 0.35, top: 0.1, height: 0.8, pictureSize: dvShown)
+    let hdvFigure = DrawnFigure.standing(centreX: 0.35, top: 0.1, height: 0.8, pictureSize: landscape)
+    // The shown part is off-centre: a border left in, or cut from the wrong side, shows.
+    let shownPart = CGRect(x: 60, y: 10, width: 1200, height: 680)       // inside 1280×720, from the top-left
+    let borderFigure = DrawnFigure.standing(centreX: 0.35, top: 0.1, height: 0.8, pictureSize: shownPart.size)
+    let bordered: CGImage = {
+        let fmt = UIGraphicsImageRendererFormat(); fmt.scale = 1; fmt.opaque = true
+        return UIGraphicsImageRenderer(size: CGSize(width: 1280, height: 720), format: fmt).image { rc in
+            UIColor.red.setFill(); rc.fill(CGRect(x: 0, y: 0, width: 1280, height: 720))
+            UIImage(cgImage: uprightTestPicture(borderFigure, size: shownPart.size)).draw(in: shownPart)
+        }.cgImage!
+    }()
+    var borderSettings = pixelShape(1, 1)
+    borderSettings[AVVideoCleanApertureKey] = [
+        AVVideoCleanApertureWidthKey: Int(shownPart.width), AVVideoCleanApertureHeightKey: Int(shownPart.height),
+        AVVideoCleanApertureHorizontalOffsetKey: Int(shownPart.midX) - 640, AVVideoCleanApertureVerticalOffsetKey: Int(shownPart.midY) - 360]
+    let oddClips: [(name: String, stored: CGImage, flag: CGAffineTransform, compression: [String: Any], figure: DrawnFigure,
+                    storedSize: String, played: String, output: String)] = [
+        ("舊式攝影機的寬螢幕影片（像素是寬的）", fitted(uprightTestPicture(dvFigure, size: dvShown), into: CGSize(width: 720, height: 480)),
+         .identity, pixelShape(32, 27), dvFigure, "720×480", "853×480", "852×480"),
+        ("HDV 攝影機的影片（像素是寬的）", fitted(uprightTestPicture(hdvFigure, size: landscape), into: CGSize(width: 1440, height: 1080)),
+         .identity, pixelShape(4, 3), hdvFigure, "1440×1080", "1920×1080", "1920×1080"),
+        ("外圍有一圈不顯示的邊的影片", bordered, .identity, borderSettings, borderFigure, "1280×720", "1200×680", "1200×680"),
+        ("像素是寬的、又帶旋轉標記的影片", fitted(storedPicture(for: upright, flag: flag, storedSize: landscape),
+                                                 into: CGSize(width: 1440, height: 1080)),
+         flag, pixelShape(4, 3), figure, "1440×1080", "1080×1920", "1080×1920"),
+    ]
+    for (index, item) in oddClips.enumerated() {
+        let clip = work.appendingPathComponent("odd_\(index).mov")
+        do {
+            try await makeStillVideo(at: clip, stored: item.stored, flag: item.flag, frames: 4,
+                                     codecSettings: [AVVideoCompressionPropertiesKey: item.compression])
+            let asPlayed = await videoFrame(of: clip, at: 0.2, asPlayed: true)
+            guard let playedPixels = Bitmap(asPlayed) else { check(false, "\(item.name)：測試影片讀得回來"); continue }
+            let edges: [(Double, Double)] = [(0.004, 0.5), (0.996, 0.5), (0.5, 0.006), (0.5, 0.994)]
+            let storedSize = dimensions(await storedFrameSize(of: clip))
+            check(storedSize == item.storedSize && size(asPlayed) == item.played
+                  && playedPixels.markIsTopLeft && !edges.contains { playedPixels.isRed($0.0, $0.1) },
+                  "（對照）\(item.name)：檔案裡存的是 \(item.storedSize)，播放時看到的是 \(item.played)")
+            let found = await VideoAnalyzer(modelPath: modelPath).analyze(url: clip) { _ in }
+            check(!found.isEmpty && found.allSatisfy { dimensions($0.imageSize) == item.played && $0.poses.count == 1
+                                                       && item.figure.worstMiss(of: $0.poses[0]).distance < 0.06 },
+                  "\(item.name)：分析用的是播放時看到的畫面，關節位置正確")
+            let dot = foundShoulder(found), body = foundTorso(found)
+            let out = try await SkeletonVideoExporter.export(url: clip, analyses: found) { _ in }
+            let frame = await videoFrame(of: out, at: 0.2, asPlayed: true)
+            if let pixels = Bitmap(frame) {
+                check(size(frame) == item.output && pixels.markIsTopLeft && pixels.showsSamePicture(as: playedPixels)
+                      && pixels.isWhite(dot.x, dot.y) && pixels.isShirt(body.x, body.y),
+                      "\(item.name)：骨架影片是 \(item.output)，畫面和播放時看到的一樣，骨架畫在人身上（實際 \(size(frame))，畫面有 \(pixels.percentDiffering(from: playedPixels)) 不同）")
+            } else { check(false, "\(item.name)：骨架影片讀得回來") }
+            try? fm.removeItem(at: out)
+            let nobodyFound = found.map { FrameAnalysis(time: $0.time, poses: [], angles: [], imageSize: $0.imageSize) }
+            let bare = try await SkeletonVideoExporter.export(url: clip, analyses: nobodyFound) { _ in }
+            let bareFrame = await videoFrame(of: bare, at: 0.2, asPlayed: true)
+            if let pixels = Bitmap(bareFrame) {
+                check(size(bareFrame) == item.output && pixels.markIsTopLeft && pixels.showsSamePicture(as: playedPixels)
+                      && !pixels.isWhite(dot.x, dot.y),
+                      "\(item.name)：沒有辨識到人的畫面也和播放時看到的一樣（畫面有 \(pixels.percentDiffering(from: playedPixels)) 不同）")
+            } else { check(false, "\(item.name)：沒有辨識到人時，骨架影片讀得回來") }
+            try? fm.removeItem(at: bare)
         } catch { check(false, "\(item.name)：\(error)") }
     }
 
@@ -366,4 +493,24 @@ func testOutsideVideos() async {
     check(output(layout(853, 480)) == "852×480" && output(layout(640, 360)) == "640×360",
           "寬高取偶數（影片編碼的要求）；小影片不放大")
     check(SkeletonFrameLayout.maxOutputSide == 1920 && VideoAnalyzer.maxPictureSide == 1920, "兩個上限都是常數：1920")
+
+    // A stored frame that is not what is shown. Positions are measured from the
+    // bottom-left corner of the stored frame, as the frame is handled when drawing.
+    func near(_ point: CGPoint, _ x: CGFloat, _ y: CGFloat) -> Bool { abs(point.x - x) < 0.01 && abs(point.y - y) < 0.01 }
+    func whole(_ w: CGFloat, _ h: CGFloat) -> CGRect { CGRect(x: 0, y: 0, width: w, height: h) }
+    check(own.frameTransform(forFrameShowing: whole(1080, 1920)).isIdentity
+          && ownWide.frameTransform(forFrameShowing: whole(1920, 1080)).isIdentity
+          && turned.frameTransform(forFrameShowing: whole(1920, 1080)) == turned.frameTransform,
+          "一般的影片（正方形像素、整張都顯示）：規則和原來完全一樣，App 錄的片段照樣不重畫")
+    let wideDV = layout(853.3333, 480).frameTransform(forFrameShowing: whole(720, 480))
+    check(near(CGPoint.zero.applying(wideDV), 0, 0) && near(CGPoint(x: 720, y: 480).applying(wideDV), 852, 480),
+          "像素是寬的影片：存的 720×480 拉成 852×480")
+    let trimmed = layout(1200, 680).frameTransform(forFrameShowing: CGRect(x: 60, y: 30, width: 1200, height: 680))
+    check(near(CGPoint(x: 60, y: 30).applying(trimmed), 0, 0) && near(CGPoint(x: 1260, y: 710).applying(trimmed), 1200, 680),
+          "外圍有一圈不顯示的邊：只取顯示的那一塊")
+    // Stored 1440×1080 with wide pixels and a quarter-turn flag: the stored frame's
+    // top-left corner is the shown picture's top-right, its bottom-right the bottom-left.
+    let wideAndTurned = turned.frameTransform(forFrameShowing: whole(1440, 1080))
+    check(near(CGPoint(x: 0, y: 1080).applying(wideAndTurned), 1080, 1920) && near(CGPoint(x: 1440, y: 0).applying(wideAndTurned), 0, 0),
+          "像素是寬的、又帶旋轉標記：先拉寬再轉正")
 }

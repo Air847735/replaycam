@@ -18,10 +18,38 @@ nonisolated struct SkeletonFrameLayout: Equatable {
     /// Turns a stored frame upright and scales it to `outputSize`, for a frame held
     /// as a `CIImage` (origin bottom-left). The identity when a stored frame already
     /// is what the skeleton video needs — true for every clip the app records.
+    ///
+    /// This is for a frame that is `naturalSize` large and shown whole. For the
+    /// frames the video decoder hands out, use `frameTransform(forFrameShowing:)`.
     let frameTransform: CGAffineTransform
+
+    /// The size of the picture a stored frame holds, as the video track reports it:
+    /// in square pixels, before the rotation flag is applied.
+    let naturalSize: CGSize
+
+    /// `frameTransform` for one decoded frame, of which `visible` is the part that
+    /// is shown — in the frame's own pixels, measured from its bottom-left corner
+    /// (what `CVImageBufferGetCleanRect` gives).
+    ///
+    /// For nearly every video, and for every clip the app records, that is the
+    /// whole frame at `naturalSize`, and this is `frameTransform` itself. Camcorder
+    /// and broadcast formats can differ: their pixels are not square (a frame
+    /// stored 720×480 is shown 853×480), or the frame has a border that is never
+    /// shown. The shown part is then cut out and stretched to `naturalSize` first —
+    /// what a player does, and what the analysis was given.
+    func frameTransform(forFrameShowing visible: CGRect) -> CGAffineTransform {
+        guard visible != CGRect(origin: .zero, size: naturalSize), visible.width > 0, visible.height > 0 else {
+            return frameTransform
+        }
+        return CGAffineTransform(translationX: -visible.minX, y: -visible.minY)
+            .concatenating(CGAffineTransform(scaleX: naturalSize.width / visible.width,
+                                             y: naturalSize.height / visible.height))
+            .concatenating(frameTransform)
+    }
 
     /// `naturalSize` and `preferredTransform` as the video track reports them.
     init(naturalSize: CGSize, preferredTransform: CGAffineTransform) {
+        self.naturalSize = naturalSize
         // Where the picture lands when the flag is applied (y pointing down).
         let shown = CGRect(origin: .zero, size: naturalSize).applying(preferredTransform)
         let longest = max(shown.width, shown.height)
@@ -58,12 +86,11 @@ nonisolated enum SkeletonVideoExporter {
         let preferredTransform = try await track.load(.preferredTransform)
         let layout = SkeletonFrameLayout(naturalSize: naturalSize, preferredTransform: preferredTransform)
         let outputSize = layout.outputSize
-        let frameTransform = layout.frameTransform
         // A frame that gets no skeleton can be passed on untouched — if the stored
         // frames already are what the output needs, in shape and in colours. That
         // holds for every clip the app records. Otherwise every frame is redrawn.
         let formats = try await track.load(.formatDescriptions)
-        let redrawEveryFrame = !frameTransform.isIdentity || !formats.allSatisfy(hasPlainColours)
+        let redrawEveryFrame = !layout.frameTransform.isIdentity || !formats.allSatisfy(hasPlainColours)
 
         // Reader
         nonisolated(unsafe) let reader = try AVAssetReader(asset: asset)
@@ -139,8 +166,11 @@ nonisolated enum SkeletonVideoExporter {
 
                         // Composite skeleton onto frame
                         let pose = analysis?.poses.first
+                        // What is shown of this frame is all of it — except in camcorder
+                        // formats with non-square pixels or an unused border.
+                        let frameTransform = layout.frameTransform(forFrameShowing: CVImageBufferGetCleanRect(imageBuffer))
                         let appended: Bool
-                        if !redrawEveryFrame {
+                        if !redrawEveryFrame && frameTransform.isIdentity {
                             // The stored frame is already what the output needs: only
                             // frames with a skeleton are redrawn.
                             if let pose, let composited = SkeletonRenderer.render(pose, onto: imageBuffer,
@@ -152,8 +182,8 @@ nonisolated enum SkeletonVideoExporter {
                         } else if let composited = SkeletonRenderer.render(pose, onto: imageBuffer,
                                                                            outputSize: outputSize,
                                                                            frameTransform: frameTransform) {
-                            // Every frame is turned upright, scaled and brought to
-                            // plain colours, skeleton or not.
+                            // Every frame is brought to the shape it is shown in, turned
+                            // upright, scaled and brought to plain colours, skeleton or not.
                             appended = adaptor.append(composited, withPresentationTime: pts)
                         } else {
                             appended = false

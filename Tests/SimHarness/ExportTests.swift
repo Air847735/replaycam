@@ -125,6 +125,24 @@ func testSkeletonExport() async {
         check(false, "骨架匯出失敗：\(error)")
     }
 
+    // A clip the app recorded, with nobody found in it: every frame is passed on
+    // exactly as it is. (A redrawn frame comes out slightly brighter, so redrawing
+    // would show here.)
+    let ownSize = CGSize(width: 1080, height: 1920)
+    let person = DrawnFigure.standing(centreX: 0.5, top: 0.12, height: 0.74, pictureSize: ownSize)
+    let personJPEG = UIImage(cgImage: person.image(size: ownSize)).jpegData(compressionQuality: 0.8) ?? Data()
+    let ownFrames = (0..<12).map { TimestampedFrame(jpegData: personJPEG, timestamp: 40 + Double($0) / 30) }
+    if let own = try? await VideoExporter.export(frames: ownFrames, fps: 30),
+       let untouched = try? await SkeletonVideoExporter.export(url: own, analyses: [], progress: { _ in }),
+       let before = Bitmap(await videoFrame(of: own, at: 0.2, asPlayed: true)),
+       let after = Bitmap(await videoFrame(of: untouched, at: 0.2, asPlayed: true)) {
+        // Wall (three places), floor, and the middle of the shirt.
+        let places = [(0.1, 0.5), (0.9, 0.5), (0.85, 0.1), (0.5, 0.95), (0.5, 0.38)]
+        check(after.width == 1080 && after.height == 1920 && after.isClose(to: before, at: places, within: 3),
+              "App 自己錄的片段、沒有辨識到人：每一張都照原樣寫出，顏色完全不變（牆面 \(before.rgb(0.1, 0.5)) → \(after.rgb(0.1, 0.5))）")
+        try? FileManager.default.removeItem(at: own); try? FileManager.default.removeItem(at: untouched)
+    } else { check(false, "App 自己錄的片段可以匯出骨架影片並讀回") }
+
     // An unreadable source must fail cleanly, not hang or crash.
     let bogus = FileManager.default.temporaryDirectory.appendingPathComponent("not_a_video.mp4")
     try? Data("hello".utf8).write(to: bogus)

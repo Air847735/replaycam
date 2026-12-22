@@ -27,9 +27,9 @@ nonisolated enum SkeletonRenderer {
     /// `pose` drawn over it (no skeleton when `pose` is nil). Returns nil if the
     /// buffer cannot be created.
     ///
-    /// `frameTransform` is `SkeletonFrameLayout.frameTransform`: it turns a stored
-    /// frame upright and scales it to `outputSize`. With the identity (the app's
-    /// own clips) the frame is used as it is.
+    /// `frameTransform` is what `SkeletonFrameLayout` gives for this frame: it
+    /// turns a stored frame upright and scales it to `outputSize`. With the
+    /// identity (the app's own clips) the frame is used as it is.
     static func render(_ pose: PoseResult?,
                        onto source: CVImageBuffer,
                        outputSize: CGSize,

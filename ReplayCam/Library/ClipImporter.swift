@@ -46,9 +46,19 @@ nonisolated enum ClipImporter {
     /// The copy's creation date is set to `now`, so the clip is listed under today
     /// whenever the video was actually shot. Throws `ImportError`; when it throws,
     /// nothing has been added to `directory`.
+    ///
+    /// The video is first copied to a holding place outside the library, and only
+    /// moved in — in one step — once the copy is complete. Copying from a USB drive
+    /// or a network share takes time; if the app is closed in the middle of it, the
+    /// library must not be left with half a video that shows as a broken clip.
+    ///
+    /// `copy` is only passed by the tests, to look at the library half-way through
+    /// a copy and to make a copy fail.
     static func importVideo(from source: URL,
                             into directory: URL = ClipStore.clipsDirectory,
-                            now: Date = Date()) async throws -> SavedClip {
+                            now: Date = Date(),
+                            copy: (URL, URL) throws -> Void = { try FileManager.default.copyItem(at: $0, to: $1) }
+    ) async throws -> SavedClip {
         let seconds = try await playableSeconds(of: source)
         // Whole seconds, rounded the way Photos shows a video's length: a clip
         // trimmed there to "1:00" is accepted even if it runs a few frames over.
@@ -57,34 +67,49 @@ nonisolated enum ClipImporter {
 
         let fm = FileManager.default
         let fileExtension = source.pathExtension.lowercased()
+        let staged = stagingDirectory.appendingPathComponent("\(UUID().uuidString).\(fileExtension)")
         do {
+            // One import runs at a time (the page is blocked while it does), so
+            // anything in the holding place was left by an import that was cut short.
+            try? fm.removeItem(at: stagingDirectory)
+            try fm.createDirectory(at: stagingDirectory, withIntermediateDirectories: true)
             try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+
+            try copy(source, staged)
+            try fm.setAttributes([.creationDate: now, .modificationDate: now], ofItemAtPath: staged.path)
+            let destination = try moveIntoLibrary(staged, directory: directory, fileExtension: fileExtension, now: now)
+            return SavedClip(url: destination, date: now)
         } catch {
+            try? fm.removeItem(at: staged)
             throw ImportError.copyFailed(reason: error.localizedDescription)
         }
+    }
 
-        var destination = destinationURL(in: directory, fileExtension: fileExtension, now: now)
-        while true {
+    /// Where a video is copied to before it is moved into the library. It is in the
+    /// app's temporary folder, on the same disk as the library, so the move is a
+    /// rename and cannot be caught half-done.
+    static var stagingDirectory: URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("ImportInProgress", isDirectory: true)
+    }
+
+    /// Moves the finished copy into the library as `import_<Unix seconds>.<ext>`; if
+    /// that name is taken, as `…_2`, `…_3`, and so on. The move itself finds out
+    /// whether a name is free, so two imports can never end up with the same one,
+    /// and a file that is already there is never touched.
+    private static func moveIntoLibrary(_ staged: URL, directory: URL, fileExtension: String, now: Date) throws -> URL {
+        let base = "\(filePrefix)\(Int(now.timeIntervalSince1970))"
+        var taken: Error = CocoaError(.fileWriteFileExists)
+        for number in 1...999 {
+            let name = number == 1 ? base : "\(base)_\(number)"
+            let destination = directory.appendingPathComponent("\(name).\(fileExtension)")
             do {
-                try fm.copyItem(at: source, to: destination)
-                break
+                try FileManager.default.moveItem(at: staged, to: destination)
+                return destination
             } catch let error as CocoaError where error.code == .fileWriteFileExists {
-                // Another import took this name in the meantime. That file is not
-                // ours to touch: move on to the next name.
-                destination = destinationURL(in: directory, fileExtension: fileExtension, now: now)
-            } catch {
-                try? fm.removeItem(at: destination)
-                throw ImportError.copyFailed(reason: error.localizedDescription)
+                taken = error
             }
         }
-
-        do {
-            try fm.setAttributes([.creationDate: now, .modificationDate: now], ofItemAtPath: destination.path)
-        } catch {
-            try? fm.removeItem(at: destination)
-            throw ImportError.copyFailed(reason: error.localizedDescription)
-        }
-        return SavedClip(url: destination, date: now)
+        throw taken
     }
 
     /// `importVideo(from:)` with the outcome as a value instead of a thrown error —
@@ -101,18 +126,6 @@ nonisolated enum ClipImporter {
     }
 
     // MARK: - Rules
-
-    /// `import_<Unix seconds>.<ext>`; if that name is taken, `_2`, `_3`, … is added.
-    static func destinationURL(in directory: URL, fileExtension: String, now: Date) -> URL {
-        let base = "\(filePrefix)\(Int(now.timeIntervalSince1970))"
-        var candidate = directory.appendingPathComponent("\(base).\(fileExtension)")
-        var number = 2
-        while FileManager.default.fileExists(atPath: candidate.path) {
-            candidate = directory.appendingPathComponent("\(base)_\(number).\(fileExtension)")
-            number += 1
-        }
-        return candidate
-    }
 
     /// The video's length in seconds, if it is something the library can hold and
     /// the system can play: a known file type with a picture track.

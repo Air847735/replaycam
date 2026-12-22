@@ -190,15 +190,69 @@ func testClipImport() async {
     check(ClipImporter.ImportError.unreadable.errorDescription == "這個影片格式無法讀取", "說明文字：這個影片格式無法讀取")
     check(names(library) == before, "這些都沒有在片段庫留下檔案")
 
-    // ── The copy itself fails ──
+    // ── The library folder cannot be made ──
     let blocker = work.appendingPathComponent("blocker")
     try? Data("file".utf8).write(to: blocker)
     let copyError = failure(await attempt(movie, into: blocker.appendingPathComponent("library")))
     let copyText = copyError?.errorDescription ?? ""
     if case .copyFailed = copyError {
         check(copyText.hasPrefix("無法複製影片（") && copyText.hasSuffix("）") && copyText.count > 9,
-              "複製不了時回報原因（\(copyText)）")
-    } else { check(false, "複製不了時回報「無法複製影片」（結果：\(String(describing: copyError))）") }
+              "片段庫的資料夾建不起來時回報原因（\(copyText)）")
+    } else { check(false, "片段庫的資料夾建不起來時回報「無法複製影片」（結果：\(String(describing: copyError))）") }
+
+    // ── While the copy is running, and when it is cut short ──
+    // The copy is done by a stand-in here, so the test can look at the library
+    // half-way through and can make the copy fail after it has written something.
+    let staging = ClipImporter.stagingDirectory
+    func stagedFiles() -> Set<String> { names(staging) }
+    struct CopyCutShort: Error {}
+    before = names(library)
+    var listedMidCopy: [String]? = nil, namesMidCopy: Set<String>? = nil
+    let watched = try? await ClipImporter.importVideo(from: movie, into: library) { from, to in
+        try Data("half a video".utf8).write(to: to)          // the copy has started…
+        listedMidCopy = ClipStore.listClips(in: library).map(\.id)
+        namesMidCopy = names(library)
+        try fm.removeItem(at: to)
+        try fm.copyItem(at: from, to: to)                     // …and now it is complete
+    }
+    check(namesMidCopy == before && listedMidCopy?.count == before.count,
+          "複製進行到一半時，片段庫裡還沒有這支影片（App 這時被關掉也不會留下壞掉的片段）")
+    check(watched != nil && names(library).subtracting(before) == [watched?.id ?? ""]
+          && (try? Data(contentsOf: watched?.url ?? movie)) == sourceBytes && stagedFiles().isEmpty,
+          "複製完成後才出現在片段庫，內容完整，暫存位置不留檔案")
+
+    before = names(library)
+    var cutShort: ClipImporter.ImportError? = nil
+    do {
+        _ = try await ClipImporter.importVideo(from: movie, into: library) { _, to in
+            try Data("half a video".utf8).write(to: to)
+            throw CopyCutShort()
+        }
+    } catch let error as ClipImporter.ImportError { cutShort = error } catch {}
+    if case .copyFailed = cutShort {
+        check(names(library) == before && stagedFiles().isEmpty, "複製到一半失敗：片段庫和暫存位置都沒有留下檔案")
+    } else { check(false, "複製到一半失敗時回報「無法複製影片」（結果：\(String(describing: cutShort))）") }
+
+    // What an import that was cut short by the app being closed leaves behind is
+    // cleared away by the next import, and never shows in the library.
+    try? fm.createDirectory(at: staging, withIntermediateDirectories: true)
+    let leftover = staging.appendingPathComponent("left_behind.mov")
+    try? Data("half a video".utf8).write(to: leftover)
+    before = names(library)
+    let afterLeftover = await attempt(movie, into: library)
+    check((try? afterLeftover.get()) != nil && !fm.fileExists(atPath: leftover.path) && stagedFiles().isEmpty
+          && names(library).count == before.count + 1,
+          "上一次匯入被中斷留下的半個檔案，下次匯入時會清掉，也不會出現在片段庫")
+
+    // The library folder cannot be written to: nothing is left anywhere.
+    let locked = work.appendingPathComponent("locked_library", isDirectory: true)
+    try? fm.createDirectory(at: locked, withIntermediateDirectories: true)
+    try? fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: locked.path)
+    let lockedError = failure(await attempt(movie, into: locked))
+    try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked.path)
+    if case .copyFailed = lockedError {
+        check(names(locked).isEmpty && stagedFiles().isEmpty, "片段庫寫不進去時：回報原因，片段庫和暫存位置都沒有留下檔案")
+    } else { check(false, "片段庫寫不進去時回報「無法複製影片」（結果：\(String(describing: lockedError))）") }
 
     // ── The form the pickers use: the outcome as a value ──
     check(ClipImporter.ImportError.photoLibraryFailed.errorDescription == "無法從相簿取得這支影片，請確認網路後再試一次",
@@ -209,8 +263,8 @@ func testClipImport() async {
     let goodClip = try? good.get()
     check(goodClip != nil && names(library).subtracting(before) == [goodClip?.id ?? ""] && failure(bad) == .tooLong(seconds: 62),
           "挑選器用的入口：成功時回傳片段，失敗時回傳原因，不留檔案")
-    check(names(fm.temporaryDirectory).filter { $0.hasPrefix(ClipImporter.filePrefix) && !$0.hasPrefix("import_test_") }.isEmpty,
-          "暫存資料夾沒有留下匯入的檔案")
+    check(names(fm.temporaryDirectory).filter { $0.hasPrefix(ClipImporter.filePrefix) && !$0.hasPrefix("import_test_") }.isEmpty
+          && stagedFiles().isEmpty, "暫存資料夾沒有留下匯入的檔案")
 
     // ── In the real library, treated like a recorded clip ──
     let realDir = ClipStore.clipsDirectory

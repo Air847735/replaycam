@@ -1,16 +1,6 @@
 import SwiftUI
 import AVFoundation
 
-// MARK: - Multi-file share sheet
-
-struct ShareSheet: UIViewControllerRepresentable {
-    let items: [Any]
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: items, applicationActivities: nil)
-    }
-    func updateUIViewController(_ vc: UIActivityViewController, context: Context) {}
-}
-
 // MARK: - Clip cell
 
 struct ClipCell: View {

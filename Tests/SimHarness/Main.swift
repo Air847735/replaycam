@@ -10,6 +10,7 @@ struct Harness {
         testTimeline()
         testFormatPicker()
         testFrameBuffer()
+        testClipGrouping()
         await testExport()
         await testClipMetadata()
         await testRotation()

@@ -13,3 +13,15 @@ struct BrandBackground: View {
         .ignoresSafeArea()
     }
 }
+
+extension View {
+    /// Navigation bar for pages on the brand background: inline title on a
+    /// solid brand-coloured bar with light text.
+    func brandNavigationBar() -> some View {
+        self
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarColorScheme(.dark, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbarBackground(Theme.navigationBar, for: .navigationBar)
+    }
+}

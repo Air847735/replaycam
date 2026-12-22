@@ -21,6 +21,7 @@ struct Harness {
         await testRotation()
         await testSkeletonExport()
         await testExportFailure()
+        await testClipSaver()
         testDisplayDecode()
         await testPipeline()
         print("\n結果：\(checks - failures)/\(checks) 通過")

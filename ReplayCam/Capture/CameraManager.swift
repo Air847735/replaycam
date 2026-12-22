@@ -113,36 +113,10 @@ final class CameraManager: NSObject, ObservableObject {
         isSaving = true
         let (capturedIntrinsics, fps) = shared.withLock { ($0.intrinsics, $0.captureFPS) }
 
-        // Ask iOS for extra time so a save in progress can finish if the user
-        // leaves the app or locks the screen.
-        let backgroundTime = BackgroundTaskToken(name: "ReplayCam.save")
-
-        Task.detached(priority: .userInitiated) { [weak self] in
-            let failure: String?
-            do {
-                let tempURL = try await VideoExporter.export(
-                    frames: frames,
-                    fps: fps,
-                    intrinsics: capturedIntrinsics
-                )
-                do {
-                    _ = try VideoExporter.moveToClipsDirectory(from: tempURL)
-                } catch {
-                    try? FileManager.default.removeItem(at: tempURL)
-                    throw error
-                }
-                failure = nil
-            } catch {
-                Self.log.error("save failed: \(error.localizedDescription)")
-                failure = error.localizedDescription
-            }
-            await MainActor.run { [weak self] in
-                if failure == nil { ClipStore.shared.refresh() }
-                self?.isSaving = false
-                self?.saveError = failure
-                self?.showSuccess = (failure == nil)
-                backgroundTime.end()
-            }
+        ClipSaver.save(frames: frames, fps: fps, intrinsics: capturedIntrinsics) { [weak self] failure in
+            self?.isSaving = false
+            self?.saveError = failure
+            self?.showSuccess = (failure == nil)
         }
     }
 
@@ -408,27 +382,6 @@ final class CameraManager: NSObject, ObservableObject {
         case .portraitUpsideDown: return .portraitUpsideDown
         default:                  return .portrait
         }
-    }
-}
-
-// MARK: - Background time
-
-/// Holds a UIKit background-task assertion and guarantees it is ended exactly once.
-@MainActor
-private final class BackgroundTaskToken {
-    private var id = UIBackgroundTaskIdentifier.invalid
-
-    init(name: String) {
-        id = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
-            // Called on the main thread when the extra time runs out.
-            MainActor.assumeIsolated { self?.end() }
-        }
-    }
-
-    func end() {
-        guard id != .invalid else { return }
-        UIApplication.shared.endBackgroundTask(id)
-        id = .invalid
     }
 }
 

@@ -3,7 +3,7 @@ import UIKit
 
 // MARK: - Joint maps
 
-private let jointMap2D: [(VNHumanBodyPoseObservation.JointName, CocoKeypoint)] = [
+nonisolated private let jointMap2D: [(VNHumanBodyPoseObservation.JointName, CocoKeypoint)] = [
     (.nose,          .nose),
     (.leftShoulder,  .leftShoulder),  (.rightShoulder, .rightShoulder),
     (.leftElbow,     .leftElbow),     (.rightElbow,    .rightElbow),
@@ -14,7 +14,7 @@ private let jointMap2D: [(VNHumanBodyPoseObservation.JointName, CocoKeypoint)] =
 ]
 
 @available(iOS 17.0, *)
-private let jointMap3D: [(VNHumanBodyPose3DObservation.JointName, CocoKeypoint)] = [
+nonisolated private let jointMap3D: [(VNHumanBodyPose3DObservation.JointName, CocoKeypoint)] = [
     (.centerHead,    .nose),
     (.leftShoulder,  .leftShoulder),  (.rightShoulder, .rightShoulder),
     (.leftElbow,     .leftElbow),     (.rightElbow,    .rightElbow),
@@ -26,7 +26,7 @@ private let jointMap3D: [(VNHumanBodyPose3DObservation.JointName, CocoKeypoint)]
 
 // MARK: - Detector
 
-final class PoseDetector: Sendable {
+nonisolated final class PoseDetector: Sendable {
 
     private let request2D = VNDetectHumanBodyPoseRequest()
 

@@ -4,12 +4,12 @@ import UIKit
 
 /// Saves buffered frames as a clip in the library. The camera hands over the
 /// frames; everything about turning them into a file in the library is here.
-enum ClipSaver {
-    nonisolated private static let log = Logger(subsystem: "com.tiss.ReplayCam", category: "camera")
+nonisolated enum ClipSaver {
+    private static let log = Logger(subsystem: "com.tiss.ReplayCam", category: "camera")
 
     /// Writes `frames` to a video file and moves it into the clip library.
     /// Returns where the clip ended up. If anything fails, no file is left behind.
-    nonisolated static func writeClip(frames: [TimestampedFrame], fps: Int32, intrinsics: Data?) async throws -> URL {
+    static func writeClip(frames: [TimestampedFrame], fps: Int32, intrinsics: Data?) async throws -> URL {
         let tempURL = try await VideoExporter.export(frames: frames, fps: fps, intrinsics: intrinsics)
         do {
             return try VideoExporter.moveToClipsDirectory(from: tempURL)

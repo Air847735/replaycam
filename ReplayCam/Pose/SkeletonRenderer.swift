@@ -5,7 +5,7 @@ import UIKit
 
 /// Draws a pose's skeleton on top of a video frame (for the exported video).
 /// No video reading or writing here.
-enum SkeletonRenderer {
+nonisolated enum SkeletonRenderer {
     static let lineWidth: CGFloat = 4
     static let jointRadius: CGFloat = 5
 

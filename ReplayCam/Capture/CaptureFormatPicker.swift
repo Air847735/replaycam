@@ -1,7 +1,7 @@
 import AVFoundation
 
 /// The facts about a camera format that matter when choosing one.
-struct CaptureFormatCandidate: Equatable {
+nonisolated struct CaptureFormatCandidate: Equatable {
     let width: Int
     let height: Int
     let minFrameRate: Double
@@ -16,7 +16,7 @@ struct CaptureFormatCandidate: Equatable {
     }
 }
 
-extension CaptureFormatCandidate {
+nonisolated extension CaptureFormatCandidate {
     init(format: AVCaptureDevice.Format) {
         let dims = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
         let ranges = format.videoSupportedFrameRateRanges
@@ -37,7 +37,7 @@ extension CaptureFormatCandidate {
 /// Every frame is JPEG-encoded on the CPU and kept in memory, so resolution must
 /// stay at 1080p or below: a 4K format at 60/120 fps cannot be encoded in real
 /// time (frames get dropped) and fills memory several times faster.
-enum CaptureFormatPicker {
+nonisolated enum CaptureFormatPicker {
     static let maxPixels = 1920 * 1080
     static let minPixels = 1280 * 720
 

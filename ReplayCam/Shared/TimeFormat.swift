@@ -1,7 +1,7 @@
 import Foundation
 
 /// Text for lengths of time shown in the UI.
-enum TimeFormat {
+nonisolated enum TimeFormat {
     /// Playback position, e.g. `0:07`, `1:32`.
     static func clock(_ seconds: Double) -> String {
         let t = max(0, Int(seconds))

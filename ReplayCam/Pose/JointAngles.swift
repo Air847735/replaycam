@@ -2,7 +2,7 @@ import Foundation
 import simd
 
 /// One measured joint angle in one frame.
-struct JointAngle: Identifiable {
+nonisolated struct JointAngle: Identifiable {
     let id = UUID()
     let name: String
     let degrees: Double
@@ -10,7 +10,7 @@ struct JointAngle: Identifiable {
 }
 
 /// The joint angles the app measures, in the order they are shown.
-enum JointAngleKind: CaseIterable {
+nonisolated enum JointAngleKind: CaseIterable {
     case leftElbow, rightElbow
     case leftKnee, rightKnee
     case leftHip, rightHip
@@ -46,7 +46,7 @@ enum JointAngleKind: CaseIterable {
 }
 
 /// Joint-angle arithmetic. No detector, no UI.
-enum JointAngles {
+nonisolated enum JointAngles {
     /// An angle only counts when all three of its joints are more certain than this.
     static let minimumConfidence: Float = 0.3
 

@@ -1,7 +1,7 @@
 import UIKit
 import CoreVideo
 
-extension UIImage {
+nonisolated extension UIImage {
     /// Decodes the image off the main thread so showing it costs nothing there.
     ///
     /// Images no larger than `maxDimension` pixels are decoded as they are — no

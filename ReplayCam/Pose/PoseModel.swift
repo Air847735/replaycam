@@ -5,7 +5,7 @@ import simd
 // No detector, no drawing, no UI.
 
 /// One body joint found in a frame.
-struct Keypoint {
+nonisolated struct Keypoint {
     let x: CGFloat          // normalized 0–1, origin top-left (for display)
     let y: CGFloat
     let confidence: Float
@@ -13,14 +13,14 @@ struct Keypoint {
 }
 
 /// One person found in a frame.
-struct PoseResult {
+nonisolated struct PoseResult {
     let boundingBox: CGRect   // normalized 0–1, origin top-left
     let confidence: Float
     let keypoints: [Keypoint] // indexed by CocoKeypoint.rawValue
 }
 
 /// Everything known about one analysed frame of a clip.
-struct FrameAnalysis {
+nonisolated struct FrameAnalysis {
     let time: Double
     let poses: [PoseResult]
     let angles: [JointAngle]
@@ -28,7 +28,7 @@ struct FrameAnalysis {
 }
 
 /// The body joints, in COCO-17 order. `rawValue` is the index into `PoseResult.keypoints`.
-enum CocoKeypoint: Int, CaseIterable {
+nonisolated enum CocoKeypoint: Int, CaseIterable {
     case nose, leftEye, rightEye, leftEar, rightEar
     case leftShoulder, rightShoulder
     case leftElbow, rightElbow
@@ -39,11 +39,11 @@ enum CocoKeypoint: Int, CaseIterable {
 }
 
 /// Which side of the body something is on. Decides the colour of a bone.
-enum BodySide: Equatable {
+nonisolated enum BodySide: Equatable {
     case left, right, center
 }
 
-extension CocoKeypoint {
+nonisolated extension CocoKeypoint {
     var side: BodySide {
         switch self {
         case .leftEye, .leftEar, .leftShoulder, .leftElbow, .leftWrist, .leftHip, .leftKnee, .leftAnkle:
@@ -57,7 +57,7 @@ extension CocoKeypoint {
 }
 
 /// How the skeleton is drawn, shared by the on-screen overlay and the exported video.
-enum Skeleton {
+nonisolated enum Skeleton {
     /// The bones: pairs of joints joined by a line.
     static let edges: [(CocoKeypoint, CocoKeypoint)] = [
         (.nose,          .leftEye),    (.nose,         .rightEye),

@@ -3,7 +3,7 @@ import Foundation
 /// One joint angle over the length of a clip, ready for the chart: the samples
 /// where the joint was recognised, in time order, split into unbroken runs so
 /// the line is not drawn across frames where it was not recognised.
-struct AngleSeries {
+nonisolated struct AngleSeries {
     struct Point: Identifiable, Equatable {
         /// Position in the series.
         let id: Int
@@ -52,7 +52,7 @@ struct AngleSeries {
     }
 }
 
-extension Array where Element == FrameAnalysis {
+nonisolated extension Array where Element == FrameAnalysis {
     /// The analysed frame closest in time to `time`.
     func nearest(to time: Double) -> FrameAnalysis? {
         self.min(by: { abs($0.time - time) < abs($1.time - time) })
@@ -60,7 +60,7 @@ extension Array where Element == FrameAnalysis {
 }
 
 /// How a joint angle is colour-coded on the angle cards.
-enum AngleBand: Equatable {
+nonisolated enum AngleBand: Equatable {
     /// Under 90°.
     case sharp
     /// 90° up to 120°.

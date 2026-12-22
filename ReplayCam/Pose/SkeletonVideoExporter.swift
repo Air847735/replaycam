@@ -3,7 +3,7 @@ import CoreGraphics
 
 /// Writes a copy of a clip with the detected skeleton drawn on every frame.
 /// Reading and writing the video only; the drawing is `SkeletonRenderer`.
-enum SkeletonVideoExporter {
+nonisolated enum SkeletonVideoExporter {
 
     static func export(url: URL, analyses: [FrameAnalysis],
                        progress: @escaping @Sendable (Double) -> Void) async throws -> URL {

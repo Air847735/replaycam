@@ -1,7 +1,7 @@
 import CoreMedia
 import Foundation
 
-struct TimestampedFrame: Sendable {
+nonisolated struct TimestampedFrame: Sendable {
     let jpegData: Data
     /// Capture time in seconds on the host clock (see `CaptureClock`).
     let timestamp: TimeInterval
@@ -13,7 +13,7 @@ struct TimestampedFrame: Sendable {
 /// and the same clock the capture session stamps sample buffers with, so a frame's
 /// timestamp is the moment it was actually captured, not the moment we got around
 /// to processing it.
-enum CaptureClock {
+nonisolated enum CaptureClock {
     static var now: TimeInterval {
         CMClockGetTime(CMClockGetHostTimeClock()).seconds
     }

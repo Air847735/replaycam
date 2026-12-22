@@ -2,7 +2,7 @@ import CoreGraphics
 import Foundation
 
 /// What the capture screen shows in place of the delayed picture while there is none.
-enum DelayedFeedStatus: Equatable {
+nonisolated enum DelayedFeedStatus: Equatable {
     /// The camera is not running yet. `error` is empty unless it could not start.
     case starting(error: String)
     /// The camera is on but no frames are arriving.
@@ -14,7 +14,7 @@ enum DelayedFeedStatus: Equatable {
 }
 
 /// What the save button can do right now.
-enum SaveButtonState: Equatable {
+nonisolated enum SaveButtonState: Equatable {
     /// Not enough frames in the buffer yet.
     case preparing
     case ready
@@ -33,7 +33,7 @@ enum SaveButtonState: Equatable {
 }
 
 /// The capture screen's rules and arithmetic. No camera, no UI.
-enum CaptureScreenMath {
+nonisolated enum CaptureScreenMath {
     /// The save button stays disabled until the buffer holds this many frames.
     static let minimumFramesToSave = 10
     /// Shortest clip that can be saved, in seconds.

@@ -2,7 +2,7 @@ import Foundation
 
 /// Thread-safe rolling frame buffer backed by NSLock.
 /// Frames are always appended in chronological order, enabling binary search.
-final class FrameBuffer: @unchecked Sendable {
+nonisolated final class FrameBuffer: @unchecked Sendable {
 
     private var frames: [TimestampedFrame] = []
     private let lock = NSLock()

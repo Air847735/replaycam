@@ -6,7 +6,7 @@ import Foundation
 /// Output slot `k` plays at `k / fps` seconds. Each slot shows the most recent
 /// frame captured at or before that moment, so a dropped frame becomes a
 /// repeated picture instead of silently shortening (speeding up) the clip.
-enum ExportTimeline {
+nonisolated enum ExportTimeline {
 
     /// Safety cap so a corrupt timestamp can never produce an enormous file.
     static let maxSeconds = 60

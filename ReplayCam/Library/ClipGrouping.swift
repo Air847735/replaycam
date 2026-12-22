@@ -2,7 +2,7 @@ import AVFoundation
 import Foundation
 
 /// One day's clips, as listed in the library.
-struct DateGroup: Identifiable {
+nonisolated struct DateGroup: Identifiable {
     let id: String
     let displayDate: String
     let date: Date
@@ -10,7 +10,7 @@ struct DateGroup: Identifiable {
 }
 
 /// Which clips of a day a grid shows.
-enum ClipScope: Equatable {
+nonisolated enum ClipScope: Equatable {
     /// Every clip of the day, whatever folder it is in ("日期" mode).
     case all
     /// Only clips that are in no folder ("未分類").
@@ -21,7 +21,7 @@ enum ClipScope: Equatable {
 
 /// The rules for arranging clips in the library, kept apart from the views so
 /// they can be tested without any UI.
-enum ClipGrouping {
+nonisolated enum ClipGrouping {
 
     /// Groups clips by calendar day, newest day first. A day is titled
     /// "今天" / "昨天" relative to `now`, otherwise by its month and day.

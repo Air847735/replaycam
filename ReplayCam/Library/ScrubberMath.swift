@@ -2,7 +2,7 @@ import CoreGraphics
 
 /// The arithmetic behind the player's thumbnail scrubber, kept apart from the
 /// view so it can be tested without any UI.
-enum ScrubberMath {
+nonisolated enum ScrubberMath {
 
     /// Evenly spaced times for `count` thumbnails over a clip `duration` seconds
     /// long: the first at 0, the last at the very end.

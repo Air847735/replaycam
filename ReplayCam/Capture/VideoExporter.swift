@@ -9,7 +9,7 @@ import UIKit
 /// the camera did not deliver a frame in time. 0 means a perfectly smooth capture;
 /// a large number means the phone could not keep up (heat, load, …).
 /// `capture` is the resolution the camera really delivered.
-struct ExportStats: Equatable {
+nonisolated struct ExportStats: Equatable {
     let fps: Int
     let sourceFrames: Int
     let outputFrames: Int
@@ -38,7 +38,7 @@ struct ExportStats: Equatable {
 /// MP4 files only keep a few standard metadata fields — custom keys are silently
 /// dropped when the file is written — so everything goes into the description as
 /// `ReplayCam key=value key=value …`.
-enum ClipMetadata {
+nonisolated enum ClipMetadata {
     static let marker = "ReplayCam"
 
     static func description(stats: ExportStats, intrinsics: Data?) -> String {
@@ -70,7 +70,7 @@ enum ClipMetadata {
     }
 }
 
-enum VideoExporter {
+nonisolated enum VideoExporter {
     private static let log = Logger(subsystem: "com.tiss.ReplayCam", category: "export")
 
     private static let portraitSize  = CGSize(width: 1080, height: 1920)

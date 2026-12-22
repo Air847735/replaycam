@@ -4,7 +4,7 @@ import AVFoundation
 // (clip export in Capture, skeleton export in Pose).
 
 /// Resumes a continuation exactly once, from whichever thread gets there first.
-final class ResumeOnce: @unchecked Sendable {
+nonisolated final class ResumeOnce: @unchecked Sendable {
     private let lock = NSLock()
     private var continuation: CheckedContinuation<Void, Error>?
 
@@ -23,7 +23,7 @@ final class ResumeOnce: @unchecked Sendable {
     }
 }
 
-enum AssetWriterWatchdog {
+nonisolated enum AssetWriterWatchdog {
     /// Safety net for a writer failure that happens between callbacks: without it
     /// the export would wait forever for a callback that never comes.
     static func watch(_ writer: AVAssetWriter, _ finish: ResumeOnce) {
@@ -39,7 +39,7 @@ enum AssetWriterWatchdog {
     }
 }
 
-enum AssetWriterError: LocalizedError {
+nonisolated enum AssetWriterError: LocalizedError {
     /// The writer stopped without saying why.
     case stopped
     var errorDescription: String? { "影片匯出失敗" }

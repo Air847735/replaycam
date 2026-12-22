@@ -3,13 +3,13 @@ import Combine
 
 // MARK: - Models
 
-struct SavedClip: Identifiable {
+nonisolated struct SavedClip: Identifiable {
     var id: String { url.lastPathComponent }
     let url: URL
     let date: Date
 }
 
-struct ClipFolder: Identifiable, Codable {
+nonisolated struct ClipFolder: Identifiable, Codable {
     let id: String
     var name: String
     let createdDate: Date

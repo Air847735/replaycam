@@ -1,8 +1,9 @@
 import AVFoundation
 import UIKit
+import VideoToolbox
 
 // Videos that were not recorded by the app: phone-camera clips with a rotation
-// flag, and sizes other than 1080×1920.
+// flag, sizes other than 1080×1920, and HDR colours.
 
 /// The rotation flag an iPhone camera writes when it is held upright: the stored
 /// frames are landscape and are turned a quarter clockwise when played.
@@ -32,14 +33,33 @@ func storedPicture(for upright: CGImage, flag: CGAffineTransform, storedSize: CG
 }
 
 /// A short clip (10 pictures a second) showing `stored` in every frame.
-func makeStillVideo(at url: URL, stored: CGImage, flag: CGAffineTransform = .identity, frames: Int = 6) async throws {
+func makeStillVideo(at url: URL, stored: CGImage, flag: CGAffineTransform = .identity, frames: Int = 6,
+                    codecSettings: [String: Any] = [:]) async throws {
     let size = CGSize(width: stored.width, height: stored.height)
     try await makeTestVideo(at: url, size: size, frameTimes: (0..<frames).map { Double($0) / 10 },
-                            endTime: Double(frames) / 10, fileType: .mov, transform: flag) { _, ctx, size in
+                            endTime: Double(frames) / 10, fileType: .mov, transform: flag,
+                            codecSettings: codecSettings) { _, ctx, size in
         // The context's origin is top-left; an image drawn into it as it is would come out upside down.
         ctx.saveGState(); ctx.translateBy(x: 0, y: size.height); ctx.scaleBy(x: 1, y: -1)
         ctx.draw(stored, in: CGRect(origin: .zero, size: size)); ctx.restoreGState()
     }
+}
+
+/// Writer settings for a clip like the HDR video an iPhone camera records by
+/// default: HEVC, 10 bits a channel, BT.2020 colours with the HLG curve.
+let hdrCodecSettings: [String: Any] = [
+    AVVideoCodecKey: AVVideoCodecType.hevc,
+    AVVideoCompressionPropertiesKey: [AVVideoProfileLevelKey: kVTProfileLevel_HEVC_Main10_AutoLevel as String],
+    AVVideoColorPropertiesKey: [AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_2020,
+                                AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_2100_HLG,
+                                AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_2020]]
+
+/// The colour labels written in a video: its primaries and its transfer curve.
+func colourLabels(of url: URL) async -> (primaries: String?, transfer: String?) {
+    guard let track = try? await AVURLAsset(url: url).loadTracks(withMediaType: .video).first,
+          let format = try? await track.load(.formatDescriptions).first else { return (nil, nil) }
+    func label(_ key: CFString) -> String? { CMFormatDescriptionGetExtension(format, extensionKey: key) as? String }
+    return (label(kCMFormatDescriptionExtension_ColorPrimaries), label(kCMFormatDescriptionExtension_TransferFunction))
 }
 
 /// The pixels of a picture, readable by position.
@@ -222,7 +242,107 @@ func testOutsideVideos() async {
         try? fm.removeItem(at: out)
     } catch { check(false, "小影片：\(error)") }
 
-    // ── The rule itself ──
+    // ── The other rotation flags a phone writes: half a turn, and a quarter turn the other way ──
+    let landscape = CGSize(width: 1920, height: 1080)
+    let otherFlags: [(name: String, shown: CGSize, centreX: Double, flag: CGAffineTransform)] = [
+        ("橫拍、手機轉了半圈（旋轉 180°）", landscape, 0.35, CGAffineTransform(a: -1, b: 0, c: 0, d: -1, tx: 1920, ty: 1080)),
+        ("直拍、手機上下顛倒（旋轉 270°）", portrait, 0.5, CGAffineTransform(a: 0, b: -1, c: 1, d: 0, tx: 0, ty: 1920)),
+    ]
+    for (index, item) in otherFlags.enumerated() {
+        let turnedFigure = DrawnFigure.standing(centreX: item.centreX, top: 0.12, height: 0.74, pictureSize: item.shown)
+        let clip = work.appendingPathComponent("turned_\(index).mov")
+        let shownSize = "\(Int(item.shown.width))×\(Int(item.shown.height))"
+        do {
+            try await makeStillVideo(at: clip, stored: storedPicture(for: uprightTestPicture(turnedFigure, size: item.shown),
+                                                                     flag: item.flag, storedSize: landscape),
+                                     flag: item.flag, frames: 4)
+            let asStored = await videoFrame(of: clip, at: 0.2, asPlayed: false)
+            let asPlayed = await videoFrame(of: clip, at: 0.2, asPlayed: true)
+            guard let playedPixels = Bitmap(asPlayed) else { check(false, "\(item.name)：測試影片讀得回來"); continue }
+            check(size(asStored) == "1920×1080" && Bitmap(asStored)?.markIsTopLeft == false
+                  && size(asPlayed) == shownSize && playedPixels.markIsTopLeft,
+                  "（對照）\(item.name)：檔案裡存的畫面是轉過的，播放時才轉正成 \(shownSize)")
+            let found = await VideoAnalyzer(modelPath: modelPath).analyze(url: clip) { _ in }
+            check(!found.isEmpty && found.allSatisfy { $0.imageSize == item.shown && $0.poses.count == 1
+                                                       && turnedFigure.worstMiss(of: $0.poses[0]).distance < 0.06 },
+                  "\(item.name)：分析用轉正後的畫面，關節位置正確")
+            let out = try await SkeletonVideoExporter.export(url: clip, analyses: found) { _ in }
+            let frame = await videoFrame(of: out, at: 0.2, asPlayed: true)
+            let dot = foundShoulder(found)
+            if let pixels = Bitmap(frame) {
+                check(size(frame) == shownSize && pixels.markIsTopLeft && pixels.isClose(to: playedPixels, at: backgroundPoints)
+                      && pixels.isWhite(dot.x, dot.y),
+                      "\(item.name)：骨架影片是正的 \(shownSize)，骨架畫在人身上（實際 \(size(frame))）")
+            } else { check(false, "\(item.name)：骨架影片讀得回來") }
+            try? fm.removeItem(at: out)
+        } catch { check(false, "\(item.name)：\(error)") }
+    }
+
+    // ── An HDR clip: what an iPhone camera records by default ──
+    // Redrawn frames come out in plain colours. If frames without a skeleton were
+    // copied untouched, they would keep their HDR values and the video would
+    // flicker between the two looks.
+    let hd = CGSize(width: 1280, height: 720)
+    let hdrFigure = DrawnFigure.standing(centreX: 0.35, top: 0.1, height: 0.8, pictureSize: hd)
+    let hdrClip = work.appendingPathComponent("hdr.mov")
+    do {
+        try await makeStillVideo(at: hdrClip, stored: uprightTestPicture(hdrFigure, size: hd), frames: 10,
+                                 codecSettings: hdrCodecSettings)
+        let labels = await colourLabels(of: hdrClip)
+        check(labels.transfer == (kCMFormatDescriptionTransferFunction_ITU_R_2100_HLG as String)
+              && !SkeletonVideoExporter.hasPlainColours(primaries: labels.primaries, transfer: labels.transfer),
+              "（對照）測試影片是 HDR（標示：\(labels.primaries ?? "無")／\(labels.transfer ?? "無")）")
+        let hdrPlayed = Bitmap(await videoFrame(of: hdrClip, at: 0.2, asPlayed: true))
+        let found = await VideoAnalyzer(modelPath: modelPath).analyze(url: hdrClip) { _ in }
+        check(found.count == 10 && found.allSatisfy { $0.poses.count == 1 && hdrFigure.worstMiss(of: $0.poses[0]).distance < 0.06 },
+              "HDR 影片：辨識得到人，關節位置正確")
+        // The person is "lost" in the second half of the clip: no skeleton on those frames.
+        let lostLater = found.map { $0.time < 0.5 ? $0 : FrameAnalysis(time: $0.time, poses: [], angles: [], imageSize: $0.imageSize) }
+        let out = try await SkeletonVideoExporter.export(url: hdrClip, analyses: lostLater) { _ in }
+        let dot = foundShoulder(found)
+        if let drawn = Bitmap(await videoFrame(of: out, at: 0.2, asPlayed: true)),
+           let plain = Bitmap(await videoFrame(of: out, at: 0.8, asPlayed: true)), let hdrPlayed {
+            check(drawn.isWhite(dot.x, dot.y) && !plain.isWhite(dot.x, dot.y), "（對照）前半有骨架，後半沒有")
+            check(drawn.isClose(to: plain, at: backgroundPoints, within: 12),
+                  "HDR 影片：有骨架和沒骨架的畫面顏色一致，不會忽亮忽暗（左側背景 \(drawn.rgb(0.1, 0.5)) 與 \(plain.rgb(0.1, 0.5))）")
+            check(drawn.isClose(to: hdrPlayed, at: backgroundPoints, within: 20) && plain.isClose(to: hdrPlayed, at: backgroundPoints, within: 20),
+                  "顏色和播放原片時看到的接近（原片 \(hdrPlayed.rgb(0.1, 0.5))）")
+        } else { check(false, "HDR 影片的骨架影片讀得回來") }
+        let outLabels = await colourLabels(of: out)
+        check(SkeletonVideoExporter.hasPlainColours(primaries: outLabels.primaries, transfer: outLabels.transfer),
+              "骨架影片本身是一般色彩（標示：\(outLabels.primaries ?? "無")／\(outLabels.transfer ?? "無")）")
+        try? fm.removeItem(at: out)
+    } catch { check(false, "HDR 影片：\(error)") }
+
+    // A clip in plain colours keeps the shortcut: frames without a skeleton are
+    // passed on exactly as they are.
+    do {
+        let plainLabels = await colourLabels(of: smallClip)
+        let nobodyThere = [FrameAnalysis(time: 0, poses: [], angles: [], imageSize: small)]
+        let out = try await SkeletonVideoExporter.export(url: smallClip, analyses: nobodyThere) { _ in }
+        if let original = Bitmap(await videoFrame(of: smallClip, at: 0.2, asPlayed: true)),
+           let copied = Bitmap(await videoFrame(of: out, at: 0.2, asPlayed: true)) {
+            check(SkeletonVideoExporter.hasPlainColours(primaries: plainLabels.primaries, transfer: plainLabels.transfer)
+                  && copied.isClose(to: original, at: backgroundPoints + [(0.35, 0.3)], within: 3),
+                  "一般色彩的影片：沒有骨架的畫面照原樣使用，顏色完全不變")
+        } else { check(false, "一般色彩的影片：骨架影片讀得回來") }
+        try? fm.removeItem(at: out)
+    } catch { check(false, "一般色彩的影片：\(error)") }
+
+    // ── The rules themselves ──
+    let bt709 = kCMFormatDescriptionColorPrimaries_ITU_R_709_2 as String, curve709 = kCMFormatDescriptionTransferFunction_ITU_R_709_2 as String
+    let bt2020 = kCMFormatDescriptionColorPrimaries_ITU_R_2020 as String
+    func plainColours(_ primaries: String?, _ transfer: String?) -> Bool {
+        SkeletonVideoExporter.hasPlainColours(primaries: primaries, transfer: transfer)
+    }
+    check(plainColours(nil, nil) && plainColours(bt709, curve709) && plainColours(bt709, nil) && plainColours(nil, curve709),
+          "色彩規則：沒有標示或標示 BT.709 算一般色彩（App 錄的片段）")
+    check(!plainColours(bt2020, kCMFormatDescriptionTransferFunction_ITU_R_2100_HLG as String)
+          && !plainColours(bt2020, kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ as String)
+          && !plainColours(kCMFormatDescriptionColorPrimaries_P3_D65 as String, curve709)
+          && !plainColours(bt2020, curve709),
+          "色彩規則：HDR（HLG、PQ）與廣色域不算，每一張都要重畫")
+
     func layout(_ w: CGFloat, _ h: CGFloat, _ flag: CGAffineTransform = .identity) -> SkeletonFrameLayout {
         SkeletonFrameLayout(naturalSize: CGSize(width: w, height: h), preferredTransform: flag)
     }

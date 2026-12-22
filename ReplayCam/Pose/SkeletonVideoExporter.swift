@@ -59,6 +59,11 @@ nonisolated enum SkeletonVideoExporter {
         let layout = SkeletonFrameLayout(naturalSize: naturalSize, preferredTransform: preferredTransform)
         let outputSize = layout.outputSize
         let frameTransform = layout.frameTransform
+        // A frame that gets no skeleton can be passed on untouched — if the stored
+        // frames already are what the output needs, in shape and in colours. That
+        // holds for every clip the app records. Otherwise every frame is redrawn.
+        let formats = try await track.load(.formatDescriptions)
+        let redrawEveryFrame = !frameTransform.isIdentity || !formats.allSatisfy(hasPlainColours)
 
         // Reader
         nonisolated(unsafe) let reader = try AVAssetReader(asset: asset)
@@ -135,7 +140,7 @@ nonisolated enum SkeletonVideoExporter {
                         // Composite skeleton onto frame
                         let pose = analysis?.poses.first
                         let appended: Bool
-                        if frameTransform.isIdentity {
+                        if !redrawEveryFrame {
                             // The stored frame is already what the output needs: only
                             // frames with a skeleton are redrawn.
                             if let pose, let composited = SkeletonRenderer.render(pose, onto: imageBuffer,
@@ -147,7 +152,8 @@ nonisolated enum SkeletonVideoExporter {
                         } else if let composited = SkeletonRenderer.render(pose, onto: imageBuffer,
                                                                            outputSize: outputSize,
                                                                            frameTransform: frameTransform) {
-                            // Every frame is turned upright / scaled, skeleton or not.
+                            // Every frame is turned upright, scaled and brought to
+                            // plain colours, skeleton or not.
                             appended = adaptor.append(composited, withPresentationTime: pts)
                         } else {
                             appended = false
@@ -179,6 +185,28 @@ nonisolated enum SkeletonVideoExporter {
             try? FileManager.default.removeItem(at: outURL)
             throw error
         }
+    }
+
+    // MARK: - Colours
+
+    /// True when a clip is in plain video colours: labelled BT.709, or not
+    /// labelled at all. Every clip the app records is.
+    ///
+    /// A redrawn frame comes out in plain colours whatever colours the clip is in.
+    /// A frame copied untouched keeps the clip's own. For an HDR clip (what an
+    /// iPhone camera records by default) or a wide-colour one, a video mixing the
+    /// two would flicker between two looks, so such a clip has every frame redrawn.
+    static func hasPlainColours(_ format: CMFormatDescription) -> Bool {
+        func label(_ key: CFString) -> String? { CMFormatDescriptionGetExtension(format, extensionKey: key) as? String }
+        return hasPlainColours(primaries: label(kCMFormatDescriptionExtension_ColorPrimaries),
+                               transfer: label(kCMFormatDescriptionExtension_TransferFunction))
+    }
+
+    /// The same rule on the two labels themselves: the colour primaries and the
+    /// transfer curve, as written in the video's format description.
+    static func hasPlainColours(primaries: String?, transfer: String?) -> Bool {
+        (primaries == nil || primaries == (kCMFormatDescriptionColorPrimaries_ITU_R_709_2 as String))
+            && (transfer == nil || transfer == (kCMFormatDescriptionTransferFunction_ITU_R_709_2 as String))
     }
 
     enum ExportError: LocalizedError {

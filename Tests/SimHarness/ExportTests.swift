@@ -116,6 +116,10 @@ func testSkeletonExport() async {
         check(zip(src, dst).allSatisfy { abs(($0.barProgress ?? -1) - ($1.barProgress ?? -2)) < 0.01 }, "原始畫面內容保留")
         check(dst.allSatisfy { ($0.probe ?? 0) > 150 }, "骨架確實畫在每一幀上")
         check(src.allSatisfy { ($0.probe ?? 255) < 60 }, "（對照）原片同一位置是黑的")
+        // The app's own clips keep the shortcut: a frame without a skeleton is passed on untouched.
+        let labels = await colourLabels(of: source)
+        check(SkeletonVideoExporter.hasPlainColours(primaries: labels.primaries, transfer: labels.transfer),
+              "App 錄的片段是一般色彩，沒有骨架的畫面照原樣使用（標示：\(labels.primaries ?? "無")／\(labels.transfer ?? "無")）")
         try? FileManager.default.removeItem(at: out)
     } catch {
         check(false, "骨架匯出失敗：\(error)")

@@ -77,8 +77,12 @@ SIMCTL_CHILD_DYLD_FRAMEWORK_PATH="${(j.:.)FRAMEWORK_DIRS}" SIMCTL_CHILD_REPLAYCA
 CODE=$?
 TOOK=$(( $(date +%s) - START ))
 
-# (Lines starting with INFO: / WARNING: are MediaPipe's own start-up messages.)
-if [ "$1" = "-v" ]; then grep -v -E "^(INFO|WARNING): " "$OUT/test.log"; else grep -E "❌|^結果：|Terminating app|Abort trap" "$OUT/test.log"; fi
+# What the test program wrote, without two kinds of noise from libraries: lines
+# starting with INFO: / WARNING: (MediaPipe starting up), and "unrecognised
+# property key", which the simulator's video decoder writes when it opens the HDR
+# test clip — with no line break, so it lands in front of the next result line.
+results() { sed 's/unrecognised property key//g' "$OUT/test.log" | grep -v -E "^(INFO|WARNING): " }
+if [ "$1" = "-v" ]; then results; else results | grep -E "❌|^結果：|Terminating app|Abort trap"; fi
 grep -q "結果：" "$OUT/test.log" || echo "‼️ 測試沒有跑完（當機或逾時），詳見 $OUT/test.log"
 echo "（耗時 ${TOOK} 秒；完整紀錄：$OUT/test.log）"
 [ $TOOK -gt 150 ] && echo "⚠️ 耗時異常偏長，電腦可能中途睡眠或負載過高，時間相關的檢查結果不可靠，請重跑。"

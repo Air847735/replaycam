@@ -7,14 +7,18 @@ enum TestVideoError: Error { case failed }
 /// context whose origin is the top-left corner. `transform` becomes the track's
 /// rotation flag (what a phone camera writes when it is held upright).
 /// `endTime` stretches the last frame so the video lasts that long.
+/// `codecSettings` replaces or adds writer settings (for example to write HDR).
 func makeTestVideo(at url: URL, size: CGSize, frameTimes: [Double], endTime: Double? = nil,
                    fileType: AVFileType = .mp4, transform: CGAffineTransform = .identity,
+                   codecSettings: [String: Any] = [:],
                    draw: (_ index: Int, _ ctx: CGContext, _ size: CGSize) -> Void) async throws {
     try? FileManager.default.removeItem(at: url)
     let writer = try AVAssetWriter(outputURL: url, fileType: fileType)
-    let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
-        AVVideoCodecKey: AVVideoCodecType.h264,
-        AVVideoWidthKey: Int(size.width), AVVideoHeightKey: Int(size.height)])
+    var settings: [String: Any] = [AVVideoCodecKey: AVVideoCodecType.h264,
+                                   AVVideoWidthKey: Int(size.width), AVVideoHeightKey: Int(size.height)]
+    settings.merge(codecSettings) { _, replacement in replacement }
+    guard writer.canApply(outputSettings: settings, forMediaType: .video) else { throw TestVideoError.failed }
+    let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
     input.expectsMediaDataInRealTime = false
     input.transform = transform
     let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [

@@ -226,6 +226,9 @@ struct PoseAnalysisResultView: View {
             let outURL = try await SkeletonVideoExporter.export(url: clip.url, analyses: analyses) { p in
                 Task { @MainActor in exportProgress = p }
             }
+            // Photos keeps its own copy. The file in the temporary folder is not needed
+            // after this, whether saving worked or not — and it can be tens of MB.
+            defer { try? FileManager.default.removeItem(at: outURL) }
             try await PhotoLibrarySaver.saveVideo(at: outURL)
             exportResult = ExportResultAlert(message: "含骨架的影片已儲存到相簿", isError: false)
         } catch {

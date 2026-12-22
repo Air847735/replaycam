@@ -67,10 +67,11 @@ struct PoseOverlayView: View {
         let depth = depthFactor(for: pose)
 
         // Skeleton lines
-        for (a, b) in skeletonEdges {
+        for (a, b) in Skeleton.edges {
             let ka = kps[a.rawValue]
             let kb = kps[b.rawValue]
-            guard ka.confidence >= 0.25, kb.confidence >= 0.25 else { continue }
+            guard ka.confidence >= Skeleton.minimumConfidence,
+                  kb.confidence >= Skeleton.minimumConfidence else { continue }
 
             let da = depth(ka)
             let db = depth(kb)
@@ -90,7 +91,7 @@ struct PoseOverlayView: View {
 
         // Keypoint dots
         for kp in kps {
-            guard kp.confidence >= 0.25 else { continue }
+            guard kp.confidence >= Skeleton.minimumConfidence else { continue }
             let p = point(kp, in: rect)
             let d = depth(kp)
             let radius = d.map { 3.0 + $0 * 4.0 } ?? 4.0
@@ -104,10 +105,10 @@ struct PoseOverlayView: View {
     }
 
     private func lineColor(_ a: CocoKeypoint, _ b: CocoKeypoint) -> Color {
-        let left:  Set<CocoKeypoint> = [.leftEye, .leftEar, .leftShoulder, .leftElbow, .leftWrist, .leftHip, .leftKnee, .leftAnkle]
-        let right: Set<CocoKeypoint> = [.rightEye, .rightEar, .rightShoulder, .rightElbow, .rightWrist, .rightHip, .rightKnee, .rightAnkle]
-        if left.contains(a)  || left.contains(b)  { return Color(red: 0.2, green: 0.8, blue: 1.0) }
-        if right.contains(a) || right.contains(b) { return Color(red: 1.0, green: 0.5, blue: 0.1) }
-        return .yellow
+        switch Skeleton.side(of: a, b) {
+        case .left:   return Color(red: 0.2, green: 0.8, blue: 1.0)
+        case .right:  return Color(red: 1.0, green: 0.5, blue: 0.1)
+        case .center: return .yellow
+        }
     }
 }

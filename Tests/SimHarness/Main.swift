@@ -13,6 +13,8 @@ struct Harness {
         testClipGrouping()
         testScrubberMath()
         testAngleSeries()
+        testJointAngles()
+        testSkeletonRenderer()
         await testExport()
         await testClipMetadata()
         await testRotation()

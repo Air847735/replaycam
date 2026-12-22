@@ -4,7 +4,7 @@ import SwiftUI
 /// has a card; one that was not recognised in the current frame shows "未辨識到".
 struct AngleGrid: View {
     /// Joints in display order.
-    static let jointNames = ["左肘","右肘","左膝","右膝","左髖","右髖","左肩","右肩"]
+    static let jointNames = JointAngleKind.allCases.map(\.name)
 
     let angles: [JointAngle]
     var columns: Int = 2

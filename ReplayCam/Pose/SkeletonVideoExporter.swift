@@ -1,7 +1,8 @@
 import AVFoundation
 import CoreGraphics
-import UIKit
 
+/// Writes a copy of a clip with the detected skeleton drawn on every frame.
+/// Reading and writing the video only; the drawing is `SkeletonRenderer`.
 enum SkeletonVideoExporter {
 
     static func export(url: URL, analyses: [FrameAnalysis],
@@ -84,16 +85,15 @@ enum SkeletonVideoExporter {
                         if totalSeconds > 0 { progress(t / totalSeconds) }
 
                         // Find nearest analysis frame
-                        let analysis = analyses.min(by: { abs($0.time - t) < abs($1.time - t) })
+                        let analysis = analyses.nearest(to: t)
 
                         guard let imageBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { continue }
 
                         // Composite skeleton onto frame
                         let appended: Bool
                         if let analysis, let pose = analysis.poses.first,
-                           let composited = drawSkeleton(pose, onto: imageBuffer,
-                                                         imageSize: analysis.imageSize,
-                                                         outputSize: outputSize) {
+                           let composited = SkeletonRenderer.render(pose, onto: imageBuffer,
+                                                                    outputSize: outputSize) {
                             appended = adaptor.append(composited, withPresentationTime: pts)
                         } else {
                             appended = adaptor.append(imageBuffer, withPresentationTime: pts)
@@ -125,100 +125,6 @@ enum SkeletonVideoExporter {
             try? FileManager.default.removeItem(at: outURL)
             throw error
         }
-    }
-
-    /// Created once and re-used. Building a CIContext is expensive (it sets up GPU
-    /// state); doing it for every frame made skeleton export far slower than needed.
-    private static let ciContext = CIContext()
-
-    // MARK: - Draw skeleton onto a pixel buffer
-
-    private static func drawSkeleton(_ pose: PoseResult,
-                                     onto srcBuffer: CVImageBuffer,
-                                     imageSize: CGSize,
-                                     outputSize: CGSize) -> CVPixelBuffer? {
-        // Create output pixel buffer
-        var outBuffer: CVPixelBuffer?
-        let attrs: [String: Any] = [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
-            kCVPixelBufferWidthKey as String: Int(outputSize.width),
-            kCVPixelBufferHeightKey as String: Int(outputSize.height),
-            kCVPixelBufferIOSurfacePropertiesKey as String: [:]
-        ]
-        guard CVPixelBufferCreate(kCFAllocatorDefault,
-                                  Int(outputSize.width), Int(outputSize.height),
-                                  kCVPixelFormatType_32BGRA, attrs as CFDictionary,
-                                  &outBuffer) == kCVReturnSuccess,
-              let outBuffer else { return nil }
-
-        CVPixelBufferLockBaseAddress(srcBuffer, .readOnly)
-        CVPixelBufferLockBaseAddress(outBuffer, [])
-        defer {
-            CVPixelBufferUnlockBaseAddress(outBuffer, [])
-            CVPixelBufferUnlockBaseAddress(srcBuffer, .readOnly)
-        }
-
-        guard let ctx = CGContext(
-            data: CVPixelBufferGetBaseAddress(outBuffer),
-            width: Int(outputSize.width),
-            height: Int(outputSize.height),
-            bitsPerComponent: 8,
-            bytesPerRow: CVPixelBufferGetBytesPerRow(outBuffer),
-            space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
-        ) else { return nil }
-
-        // Draw source frame
-        let ciImage = CIImage(cvPixelBuffer: srcBuffer)
-        if let cgImg = ciContext.createCGImage(ciImage, from: ciImage.extent) {
-            ctx.draw(cgImg, in: CGRect(origin: .zero, size: outputSize))
-        }
-
-        // Flip coordinate system (CoreGraphics origin is bottom-left, video is top-left)
-        ctx.translateBy(x: 0, y: outputSize.height)
-        ctx.scaleBy(x: 1, y: -1)
-
-        let kps = pose.keypoints
-        let scaleX = outputSize.width
-        let scaleY = outputSize.height
-
-        func pt(_ kp: Keypoint) -> CGPoint {
-            CGPoint(x: kp.x * scaleX, y: kp.y * scaleY)
-        }
-
-        // Draw edges
-        for (a, b) in skeletonEdges {
-            let ka = kps[a.rawValue], kb = kps[b.rawValue]
-            guard ka.confidence >= 0.25, kb.confidence >= 0.25 else { continue }
-            let left: Set<CocoKeypoint> = [.leftEye, .leftEar, .leftShoulder, .leftElbow,
-                                           .leftWrist, .leftHip, .leftKnee, .leftAnkle]
-            let right: Set<CocoKeypoint> = [.rightEye, .rightEar, .rightShoulder, .rightElbow,
-                                            .rightWrist, .rightHip, .rightKnee, .rightAnkle]
-            let color: CGColor
-            if left.contains(a) || left.contains(b) {
-                color = UIColor(red: 0.2, green: 0.8, blue: 1.0, alpha: 0.9).cgColor
-            } else if right.contains(a) || right.contains(b) {
-                color = UIColor(red: 1.0, green: 0.5, blue: 0.1, alpha: 0.9).cgColor
-            } else {
-                color = UIColor.yellow.withAlphaComponent(0.9).cgColor
-            }
-            ctx.setStrokeColor(color)
-            ctx.setLineWidth(4)
-            ctx.move(to: pt(ka))
-            ctx.addLine(to: pt(kb))
-            ctx.strokePath()
-        }
-
-        // Draw joints
-        for kp in kps {
-            guard kp.confidence >= 0.25 else { continue }
-            let p = pt(kp)
-            let r: CGFloat = 5
-            ctx.setFillColor(UIColor.white.withAlphaComponent(0.9).cgColor)
-            ctx.fillEllipse(in: CGRect(x: p.x - r, y: p.y - r, width: r*2, height: r*2))
-        }
-
-        return outBuffer
     }
 
     enum ExportError: LocalizedError {

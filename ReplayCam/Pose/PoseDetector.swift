@@ -1,45 +1,6 @@
 import Vision
 import UIKit
 
-// MARK: - Data model
-
-struct Keypoint {
-    let x: CGFloat          // normalized 0–1, origin top-left (for display)
-    let y: CGFloat
-    let confidence: Float
-    var worldPos: SIMD3<Float>? = nil  // 3D world position in metres (iOS 17+)
-}
-
-struct PoseResult {
-    let boundingBox: CGRect   // normalized 0–1, origin top-left
-    let confidence: Float
-    let keypoints: [Keypoint] // 17 COCO keypoints
-}
-
-// COCO 17 keypoint indices
-enum CocoKeypoint: Int, CaseIterable {
-    case nose, leftEye, rightEye, leftEar, rightEar
-    case leftShoulder, rightShoulder
-    case leftElbow, rightElbow
-    case leftWrist, rightWrist
-    case leftHip, rightHip
-    case leftKnee, rightKnee
-    case leftAnkle, rightAnkle
-}
-
-// Skeleton connections to draw
-let skeletonEdges: [(CocoKeypoint, CocoKeypoint)] = [
-    (.nose,          .leftEye),    (.nose,         .rightEye),
-    (.leftEye,       .leftEar),    (.rightEye,     .rightEar),
-    (.leftShoulder,  .rightShoulder),
-    (.leftShoulder,  .leftElbow),  (.rightShoulder, .rightElbow),
-    (.leftElbow,     .leftWrist),  (.rightElbow,    .rightWrist),
-    (.leftShoulder,  .leftHip),    (.rightShoulder, .rightHip),
-    (.leftHip,       .rightHip),
-    (.leftHip,       .leftKnee),   (.rightHip,      .rightKnee),
-    (.leftKnee,      .leftAnkle),  (.rightKnee,     .rightAnkle),
-]
-
 // MARK: - Joint maps
 
 private let jointMap2D: [(VNHumanBodyPoseObservation.JointName, CocoKeypoint)] = [

@@ -115,7 +115,7 @@ struct TopDownPoseView: View {
 
     private func drawSkeleton(ctx: GraphicsContext, layout: Layout) {
         let kps = pose.keypoints
-        for (a, b) in skeletonEdges {
+        for (a, b) in Skeleton.edges {
             let ka = kps[a.rawValue], kb = kps[b.rawValue]
             guard let ptA = layout.toView(ka), let ptB = layout.toView(kb) else { continue }
             var path = Path()

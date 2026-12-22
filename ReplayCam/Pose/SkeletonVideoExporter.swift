@@ -1,6 +1,48 @@
 import AVFoundation
 import CoreGraphics
 
+/// How the frames stored in a clip become the frames of the skeleton video.
+///
+/// A clip recorded by the app is stored the way it is shown. A phone-camera video
+/// usually is not: it holds sideways frames plus a flag saying "turn a quarter
+/// when playing". The skeleton video has no flag — its frames are stored upright —
+/// and is never larger than `maxOutputSide`.
+nonisolated struct SkeletonFrameLayout: Equatable {
+    /// The longer side of the skeleton video is at most this many pixels.
+    static let maxOutputSide: CGFloat = 1920
+
+    /// Size of the skeleton video: the clip as it is shown when played, scaled down
+    /// if needed. Whole, even numbers of pixels (the video encoder needs even ones).
+    let outputSize: CGSize
+
+    /// Turns a stored frame upright and scales it to `outputSize`, for a frame held
+    /// as a `CIImage` (origin bottom-left). The identity when a stored frame already
+    /// is what the skeleton video needs — true for every clip the app records.
+    let frameTransform: CGAffineTransform
+
+    /// `naturalSize` and `preferredTransform` as the video track reports them.
+    init(naturalSize: CGSize, preferredTransform: CGAffineTransform) {
+        // Where the picture lands when the flag is applied (y pointing down).
+        let shown = CGRect(origin: .zero, size: naturalSize).applying(preferredTransform)
+        let longest = max(shown.width, shown.height)
+        let shrink = longest > Self.maxOutputSide ? Self.maxOutputSide / longest : 1
+        func even(_ value: CGFloat) -> CGFloat { CGFloat(max(2, Int(value.rounded()) & ~1)) }
+        let output = CGSize(width: even(shown.width * shrink), height: even(shown.height * shrink))
+        outputSize = output
+
+        guard shown.width > 0, shown.height > 0 else { frameTransform = .identity; return }
+        // CIImage coordinates point up, the flag is defined pointing down: flip,
+        // apply the flag, move to the origin, scale, flip back.
+        let flipStored = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: naturalSize.height)
+        let flipOutput = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: output.height)
+        frameTransform = flipStored
+            .concatenating(preferredTransform)
+            .concatenating(CGAffineTransform(translationX: -shown.minX, y: -shown.minY))
+            .concatenating(CGAffineTransform(scaleX: output.width / shown.width, y: output.height / shown.height))
+            .concatenating(flipOutput)
+    }
+}
+
 /// Writes a copy of a clip with the detected skeleton drawn on every frame.
 /// Reading and writing the video only; the drawing is `SkeletonRenderer`.
 nonisolated enum SkeletonVideoExporter {
@@ -14,8 +56,9 @@ nonisolated enum SkeletonVideoExporter {
         }
         let naturalSize = try await track.load(.naturalSize)
         let preferredTransform = try await track.load(.preferredTransform)
-        let videoSize = naturalSize.applying(preferredTransform)
-        let outputSize = CGSize(width: abs(videoSize.width), height: abs(videoSize.height))
+        let layout = SkeletonFrameLayout(naturalSize: naturalSize, preferredTransform: preferredTransform)
+        let outputSize = layout.outputSize
+        let frameTransform = layout.frameTransform
 
         // Reader
         nonisolated(unsafe) let reader = try AVAssetReader(asset: asset)
@@ -90,13 +133,24 @@ nonisolated enum SkeletonVideoExporter {
                         guard let imageBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { continue }
 
                         // Composite skeleton onto frame
+                        let pose = analysis?.poses.first
                         let appended: Bool
-                        if let analysis, let pose = analysis.poses.first,
-                           let composited = SkeletonRenderer.render(pose, onto: imageBuffer,
-                                                                    outputSize: outputSize) {
+                        if frameTransform.isIdentity {
+                            // The stored frame is already what the output needs: only
+                            // frames with a skeleton are redrawn.
+                            if let pose, let composited = SkeletonRenderer.render(pose, onto: imageBuffer,
+                                                                                  outputSize: outputSize) {
+                                appended = adaptor.append(composited, withPresentationTime: pts)
+                            } else {
+                                appended = adaptor.append(imageBuffer, withPresentationTime: pts)
+                            }
+                        } else if let composited = SkeletonRenderer.render(pose, onto: imageBuffer,
+                                                                           outputSize: outputSize,
+                                                                           frameTransform: frameTransform) {
+                            // Every frame is turned upright / scaled, skeleton or not.
                             appended = adaptor.append(composited, withPresentationTime: pts)
                         } else {
-                            appended = adaptor.append(imageBuffer, withPresentationTime: pts)
+                            appended = false
                         }
                         if !appended {
                             finish.fail(writer.error ?? ExportError.writeFailed)

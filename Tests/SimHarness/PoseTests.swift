@@ -107,9 +107,10 @@ func testJointAngles() {
 /// The skeleton drawn on exported video frames.
 func testSkeletonRenderer() {
     print("\n— 骨架：畫到影片畫面上 —")
-    let size = CGSize(width: 200, height: 400)
+    // Strokes are sized for a picture 1080 pixels on its shorter side.
+    let size = CGSize(width: 1080, height: 2160)
     // A dark grey frame to draw on.
-    func greyBuffer() -> CVPixelBuffer {
+    func greyBuffer(_ size: CGSize) -> CVPixelBuffer {
         var pb: CVPixelBuffer?
         CVPixelBufferCreate(nil, Int(size.width), Int(size.height), kCVPixelFormatType_32BGRA,
                             [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &pb)
@@ -140,10 +141,10 @@ func testSkeletonRenderer() {
     kps[CocoKeypoint.leftWrist.rawValue]     = Keypoint(x: 0.8, y: 0.5, confidence: 0.2)
     let pose = PoseResult(boundingBox: .zero, confidence: 1, keypoints: kps)
 
-    guard let out = SkeletonRenderer.render(pose, onto: greyBuffer(), outputSize: size) else {
+    guard let out = SkeletonRenderer.render(pose, onto: greyBuffer(size), outputSize: size) else {
         check(false, "畫得出骨架畫面"); return
     }
-    check(CVPixelBufferGetWidth(out) == 200 && CVPixelBufferGetHeight(out) == 400, "輸出畫面是指定的尺寸")
+    check(CVPixelBufferGetWidth(out) == 1080 && CVPixelBufferGetHeight(out) == 2160, "輸出畫面是指定的尺寸")
 
     let left = rgb(out, 0.5, 0.25), right = rgb(out, 0.5, 0.75)
     check(left.2 > 200 && left.1 > 150 && left.0 < 110, "左側的骨頭是青藍色，而且畫在正確的高度（實際 \(left)）")
@@ -161,4 +162,31 @@ func testSkeletonRenderer() {
           && Skeleton.side(of: .leftHip, .rightHip) == .left && Skeleton.side(of: .nose, .nose) == .center,
           "骨頭的左右判斷：任一端在左側算左，否則任一端在右側算右")
     check(Skeleton.edges.count == 16, "骨架共 16 條連線")
+
+    // Stroke sizes follow the picture's shorter side, so the skeleton looks the
+    // same on a video of any resolution.
+    /// How many rows in the column at `x` (around the height `y`) satisfy `matches`.
+    func rows(in buffer: CVPixelBuffer, x: Double, around y: Double, where matches: ((Int, Int, Int)) -> Bool) -> Int {
+        let h = Double(CVPixelBufferGetHeight(buffer))
+        let middle = Int(y * h)
+        return ((middle - 40)...(middle + 40)).filter { matches(rgb(buffer, x, (Double($0) + 0.5) / h)) }.count
+    }
+    func isWhite(_ c: (Int, Int, Int)) -> Bool { c.0 > 200 && c.1 > 200 && c.2 > 200 }
+    let bone = rows(in: out, x: 0.5, around: 0.25) { !isGrey($0) }
+    let dot = rows(in: out, x: 0.2, around: 0.25, where: isWhite)
+    check(bone == 4 && abs(dot - 10) <= 1, "短邊 1080 的畫面：骨頭粗 4 像素、關節白點直徑 10 像素（實際 \(bone)、\(dot)）")
+    let half = CGSize(width: 540, height: 1080)
+    if let small = SkeletonRenderer.render(pose, onto: greyBuffer(half), outputSize: half) {
+        let bone = rows(in: small, x: 0.5, around: 0.25) { !isGrey($0) }
+        let dot = rows(in: small, x: 0.2, around: 0.25, where: isWhite)
+        check(bone == 2 && abs(dot - 5) <= 1, "畫面小一半，線和點也跟著小一半（實際 \(bone)、\(dot)）")
+    } else { check(false, "小畫面畫得出骨架") }
+    check(SkeletonRenderer.strokeScale(for: CGSize(width: 1080, height: 1920)) == 1
+          && SkeletonRenderer.strokeScale(for: CGSize(width: 1920, height: 1080)) == 1
+          && SkeletonRenderer.strokeScale(for: CGSize(width: 2160, height: 3840)) == 2
+          && SkeletonRenderer.strokeScale(for: CGSize(width: 120, height: 160)) == 0.25,
+          "粗細照短邊的比例算；再小的影片，線也至少有 1 像素")
+    if let plain = SkeletonRenderer.render(nil, onto: greyBuffer(half), outputSize: half) {
+        check(isGrey(rgb(plain, 0.5, 0.25)) && isGrey(rgb(plain, 0.2, 0.25)), "沒有人的畫面不畫任何東西")
+    } else { check(false, "沒有人的畫面也畫得出來") }
 }

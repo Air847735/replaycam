@@ -98,6 +98,8 @@ func testOutsideVideos() async {
     try? fm.createDirectory(at: work, withIntermediateDirectories: true)
     defer { try? fm.removeItem(at: work) }
     func size(_ image: CGImage?) -> String { image.map { "\($0.width)×\($0.height)" } ?? "讀不到" }
+    /// Points away from the person, the skeleton and the corner mark.
+    let backgroundPoints: [(Double, Double)] = [(0.1, 0.5), (0.9, 0.5), (0.5, 0.95), (0.85, 0.1)]
 
     // ── A phone-camera clip: stored sideways (1920×1080) with a quarter-turn flag ──
     let portrait = CGSize(width: 1080, height: 1920)
@@ -122,6 +124,42 @@ func testOutsideVideos() async {
     check(analyses.allSatisfy { $0.poses.count == 1 && figure.worstMiss(of: $0.poses[0]).distance < 0.06 },
           "轉正後辨識出的關節位置正確")
 
+    /// Where the left-shoulder dot is drawn: the position the analysis found.
+    func foundShoulder(_ analyses: [FrameAnalysis]) -> (x: Double, y: Double) {
+        let joint = analyses.nearest(to: 0.3)?.poses.first?.keypoints[CocoKeypoint.leftShoulder.rawValue]
+        return (Double(joint?.x ?? 0), Double(joint?.y ?? 0))
+    }
+    let shoulder = foundShoulder(analyses)
+    do {
+        let out = try await SkeletonVideoExporter.export(url: phoneClip, analyses: analyses) { _ in }
+        let frame = await videoFrame(of: out, at: 0.3, asPlayed: true)
+        let raw = await videoFrame(of: out, at: 0.3, asPlayed: false)
+        check(size(frame) == "1080×1920" && size(raw) == "1080×1920",
+              "骨架影片的尺寸是轉正後的 1080×1920（實際 \(size(frame))）")
+        if let pixels = Bitmap(frame) {
+            check(pixels.markIsTopLeft, "骨架影片的畫面是正的：綠色記號在左上角")
+            check(pixels.isClose(to: playedPixels, at: backgroundPoints), "畫面內容和播放原片時看到的一樣，沒有被壓扁或轉向")
+            check(pixels.isWhite(shoulder.x, shoulder.y) && !playedPixels.isWhite(shoulder.x, shoulder.y),
+                  "骨架畫在人身上：肩膀的位置有關節白點")
+        } else { check(false, "骨架影片讀得回來") }
+        let (samples, duration, _) = try await readSamples(url: out)
+        check(samples.count == 6 && abs(duration - 0.6) < 0.02, "幀數與長度和原片相同（\(samples.count) 幀／\(String(format: "%.2f", duration)) 秒）")
+        try? fm.removeItem(at: out)
+    } catch { check(false, "帶旋轉標記的影片可以匯出骨架影片：\(error)") }
+
+    // Frames in which nobody was found must be turned upright as well.
+    let nobody = analyses.map { FrameAnalysis(time: $0.time, poses: [], angles: [], imageSize: $0.imageSize) }
+    do {
+        let out = try await SkeletonVideoExporter.export(url: phoneClip, analyses: nobody) { _ in }
+        let frame = await videoFrame(of: out, at: 0.3, asPlayed: true)
+        if let pixels = Bitmap(frame) {
+            check(size(frame) == "1080×1920" && pixels.markIsTopLeft && pixels.isClose(to: playedPixels, at: backgroundPoints)
+                  && !pixels.isWhite(shoulder.x, shoulder.y),
+                  "沒有辨識到人的畫面一樣會轉正（尺寸 \(size(frame))），只是不畫骨架")
+        } else { check(false, "沒有辨識到人時，骨架影片讀得回來") }
+        try? fm.removeItem(at: out)
+    } catch { check(false, "沒有辨識到人時也能匯出：\(error)") }
+
     // ── The same, larger than the limit: stored 2560×1440 with the flag → shown 1440×2560 ──
     let largePortrait = CGSize(width: 1440, height: 2560)
     let largeFigure = DrawnFigure.standing(centreX: 0.5, top: 0.12, height: 0.74, pictureSize: largePortrait)
@@ -132,11 +170,21 @@ func testOutsideVideos() async {
                                  stored: storedPicture(for: uprightTestPicture(largeFigure, size: largePortrait), flag: largeFlag,
                                                        storedSize: CGSize(width: 2560, height: 1440)),
                                  flag: largeFlag, frames: 4)
+        let largePlayed = Bitmap(await videoFrame(of: largeClip, at: 0.2, asPlayed: true))
         let found = await VideoAnalyzer(modelPath: modelPath).analyze(url: largeClip) { _ in }
         check(!found.isEmpty && found.allSatisfy { $0.imageSize == portrait },
               "比上限大的影片（1440×2560）：分析前先縮到長邊 1920（實際 \(found.first.map { "\(Int($0.imageSize.width))×\(Int($0.imageSize.height))" } ?? "無")）")
         check(found.allSatisfy { $0.poses.count == 1 && largeFigure.worstMiss(of: $0.poses[0]).distance < 0.06 },
               "縮小後關節位置（比例值）不受影響")
+        let out = try await SkeletonVideoExporter.export(url: largeClip, analyses: found) { _ in }
+        let frame = await videoFrame(of: out, at: 0.2, asPlayed: true)
+        let dot = foundShoulder(found)
+        if let pixels = Bitmap(frame), let largePlayed {
+            check(size(frame) == "1080×1920", "骨架影片縮到長邊 1920：1080×1920（實際 \(size(frame))）")
+            check(pixels.markIsTopLeft && pixels.isClose(to: largePlayed, at: backgroundPoints) && pixels.isWhite(dot.x, dot.y),
+                  "縮小後畫面是正的、內容相同，骨架畫在人身上")
+        } else { check(false, "大影片的骨架影片讀得回來") }
+        try? fm.removeItem(at: out)
     } catch { check(false, "大影片：\(error)") }
 
     // ── A large sideways video without a flag: only scaled ──
@@ -145,10 +193,19 @@ func testOutsideVideos() async {
     let wideClip = work.appendingPathComponent("wide.mov")
     do {
         try await makeStillVideo(at: wideClip, stored: uprightTestPicture(wideFigure, size: wide), frames: 4)
+        let widePlayed = Bitmap(await videoFrame(of: wideClip, at: 0.2, asPlayed: true))
         let found = await VideoAnalyzer(modelPath: modelPath).analyze(url: wideClip) { _ in }
         check(!found.isEmpty && found.allSatisfy { $0.imageSize == CGSize(width: 1920, height: 1080) }
               && found.allSatisfy { $0.poses.count == 1 && wideFigure.worstMiss(of: $0.poses[0]).distance < 0.06 },
               "橫式的大影片（2560×1440）：縮到 1920×1080 分析，位置正確")
+        let out = try await SkeletonVideoExporter.export(url: wideClip, analyses: found) { _ in }
+        let frame = await videoFrame(of: out, at: 0.2, asPlayed: true)
+        let dot = foundShoulder(found)
+        if let pixels = Bitmap(frame), let widePlayed {
+            check(size(frame) == "1920×1080" && pixels.markIsTopLeft && pixels.isClose(to: widePlayed, at: backgroundPoints)
+                  && pixels.isWhite(dot.x, dot.y), "骨架影片是 1920×1080，畫面與骨架位置正確（實際 \(size(frame))）")
+        } else { check(false, "橫式大影片的骨架影片讀得回來") }
+        try? fm.removeItem(at: out)
     } catch { check(false, "橫式大影片：\(error)") }
 
     // ── A small video is left at its own size ──
@@ -159,6 +216,34 @@ func testOutsideVideos() async {
         try await makeStillVideo(at: smallClip, stored: uprightTestPicture(smallFigure, size: small), frames: 4)
         let found = await VideoAnalyzer(modelPath: modelPath).analyze(url: smallClip) { _ in }
         check(!found.isEmpty && found.allSatisfy { $0.imageSize == small }, "小影片（640×360）不會被放大")
+        let out = try await SkeletonVideoExporter.export(url: smallClip, analyses: found) { _ in }
+        let frame = await videoFrame(of: out, at: 0.2, asPlayed: true)
+        check(size(frame) == "640×360" && Bitmap(frame)?.markIsTopLeft == true, "骨架影片維持 640×360（實際 \(size(frame))）")
+        try? fm.removeItem(at: out)
     } catch { check(false, "小影片：\(error)") }
-    check(VideoAnalyzer.maxPictureSide == 1920, "分析畫面的上限是常數：1920")
+
+    // ── The rule itself ──
+    func layout(_ w: CGFloat, _ h: CGFloat, _ flag: CGAffineTransform = .identity) -> SkeletonFrameLayout {
+        SkeletonFrameLayout(naturalSize: CGSize(width: w, height: h), preferredTransform: flag)
+    }
+    func output(_ l: SkeletonFrameLayout) -> String { "\(Int(l.outputSize.width))×\(Int(l.outputSize.height))" }
+    let own = layout(1080, 1920), ownWide = layout(1920, 1080)
+    check(output(own) == "1080×1920" && own.frameTransform.isIdentity && output(ownWide) == "1920×1080" && ownWide.frameTransform.isIdentity,
+          "App 自己錄的片段：尺寸不變，畫面照原樣使用，不重畫")
+    let turned = layout(1920, 1080, quarterTurnFlag(storedHeight: 1080))
+    // The stored frame's top-left corner ends up as the shown picture's top-right corner.
+    // (Positions here are measured from the bottom-left, as the frame is handled when drawing.)
+    let corner = CGPoint(x: 0, y: 1080).applying(turned.frameTransform)
+    check(output(turned) == "1080×1920" && !turned.frameTransform.isIdentity
+          && abs(corner.x - 1080) < 0.001 && abs(corner.y - 1920) < 0.001, "帶四分之一圈旋轉標記的影片：輸出轉正後的尺寸")
+    let upsideDown = layout(1920, 1080, CGAffineTransform(a: -1, b: 0, c: 0, d: -1, tx: 1920, ty: 1080))
+    let flipped = CGPoint(x: 0, y: 1080).applying(upsideDown.frameTransform)
+    check(output(upsideDown) == "1920×1080" && abs(flipped.x - 1920) < 0.001 && abs(flipped.y) < 0.001,
+          "上下顛倒拍的影片（旋轉半圈）：尺寸不變，畫面轉回正的")
+    check(output(layout(3840, 2160)) == "1920×1080" && output(layout(2160, 3840)) == "1080×1920"
+          && output(layout(3840, 2160, quarterTurnFlag(storedHeight: 2160))) == "1080×1920"
+          && output(layout(4032, 3024)) == "1920×1440", "4K 等大影片：等比例縮到長邊 1920")
+    check(output(layout(853, 480)) == "852×480" && output(layout(640, 360)) == "640×360",
+          "寬高取偶數（影片編碼的要求）；小影片不放大")
+    check(SkeletonFrameLayout.maxOutputSide == 1920 && VideoAnalyzer.maxPictureSide == 1920, "兩個上限都是常數：1920")
 }

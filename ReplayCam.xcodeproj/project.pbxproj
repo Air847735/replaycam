@@ -6,6 +6,10 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		C4D0A1012F19000100A0B001 /* MediaPipeTasksVision in Frameworks */ = {isa = PBXBuildFile; productRef = C4D0A1032F19000100A0B001 /* MediaPipeTasksVision */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXFileReference section */
 		C485285F2E960F2E003BE97E /* ReplayCam.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ReplayCam.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -36,6 +40,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				C4D0A1012F19000100A0B001 /* MediaPipeTasksVision in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -78,6 +83,7 @@
 			);
 			name = ReplayCam;
 			packageProductDependencies = (
+				C4D0A1032F19000100A0B001 /* MediaPipeTasksVision */,
 			);
 			productName = ReplayCam;
 			productReference = C485285F2E960F2E003BE97E /* ReplayCam.app */;
@@ -107,6 +113,9 @@
 			);
 			mainGroup = C48528562E960F2E003BE97E;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				C4D0A1022F19000100A0B001 /* XCRemoteSwiftPackageReference "mediapipe" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = C48528602E960F2E003BE97E /* Products */;
 			projectDirPath = "";
@@ -374,6 +383,25 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		C4D0A1022F19000100A0B001 /* XCRemoteSwiftPackageReference "mediapipe" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/google-ai-edge/mediapipe";
+			requirement = {
+				kind = exactVersion;
+				version = 1.5.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		C4D0A1032F19000100A0B001 /* MediaPipeTasksVision */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C4D0A1022F19000100A0B001 /* XCRemoteSwiftPackageReference "mediapipe" */;
+			productName = MediaPipeTasksVision;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = C48528572E960F2E003BE97E /* Project object */;
 }

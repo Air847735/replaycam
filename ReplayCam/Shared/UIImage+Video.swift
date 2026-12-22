@@ -17,11 +17,6 @@ nonisolated extension UIImage {
         return preparingThumbnail(of: target) ?? self
     }
 
-    /// A BGRA pixel buffer the same size as the image.
-    func toPixelBuffer() -> CVPixelBuffer? {
-        toPixelBuffer(fitting: size)
-    }
-
     /// Draws the image into a new BGRA pixel buffer of exactly `target` pixels.
     ///
     /// The picture is scaled to fit and centred on black, never stretched — so a

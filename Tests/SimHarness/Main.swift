@@ -7,6 +7,9 @@ import Foundation
 @main
 struct Harness {
     static func main() async {
+        // One whole line at a time, so library log lines (written separately) cannot
+        // land in the middle of a result line.
+        setlinebuf(stdout)
         testTimeline()
         testFormatPicker()
         testFrameBuffer()
@@ -18,10 +21,12 @@ struct Harness {
         testAngleSeries()
         testJointAngles()
         testSkeletonRenderer()
+        testPoseLandmarkMap()
         await testExport()
         await testClipMetadata()
         await testRotation()
         await testSkeletonExport()
+        await testPoseDetector()
         await testExportFailure()
         await testClipSaver()
         testDisplayDecode()

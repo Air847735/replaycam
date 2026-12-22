@@ -9,7 +9,10 @@ nonisolated struct Keypoint {
     let x: CGFloat          // normalized 0–1, origin top-left (for display)
     let y: CGFloat
     let confidence: Float
-    var worldPos: SIMD3<Float>? = nil  // 3D position in metres, when the detector provides one
+    /// 3D position in metres, when the detector provides one: x to the right of the
+    /// picture, y up, z towards the camera (larger = nearer). Only differences
+    /// between joints mean anything — where the origin is depends on the detector.
+    var worldPos: SIMD3<Float>? = nil
 }
 
 /// One person found in a frame.

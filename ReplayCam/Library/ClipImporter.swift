@@ -87,34 +87,18 @@ nonisolated enum ClipImporter {
         return SavedClip(url: destination, date: now)
     }
 
-    /// The same, for a temporary copy made by `stageTemporaryCopy(of:)`: that copy
-    /// is deleted afterwards whether or not the import worked.
-    static func importVideo(fromTemporaryCopy source: URL,
-                            into directory: URL = ClipStore.clipsDirectory,
-                            now: Date = Date()) async throws -> SavedClip {
-        defer { try? FileManager.default.removeItem(at: source) }
-        return try await importVideo(from: source, into: directory, now: now)
-    }
-
-    /// Copies a file that is about to disappear (the photo picker's own file is
-    /// removed as soon as it has been handed over) to a temporary file that stays
-    /// until `importVideo(fromTemporaryCopy:)` has dealt with it.
-    static func stageTemporaryCopy(of file: URL) throws -> URL {
-        let fm = FileManager.default
-        let staged = fm.temporaryDirectory
-            .appendingPathComponent("\(stagingPrefix)\(UUID().uuidString)")
-            .appendingPathExtension(file.pathExtension.lowercased())
+    /// `importVideo(from:)` with the outcome as a value instead of a thrown error —
+    /// for the pickers, which pass the outcome on from a background task.
+    static func result(importingFrom source: URL,
+                       into directory: URL = ClipStore.clipsDirectory) async -> Result<SavedClip, ImportError> {
         do {
-            try fm.copyItem(at: file, to: staged)
+            return .success(try await importVideo(from: source, into: directory))
+        } catch let error as ImportError {
+            return .failure(error)
         } catch {
-            try? fm.removeItem(at: staged)
-            throw ImportError.photoLibraryFailed
+            return .failure(.copyFailed(reason: error.localizedDescription))
         }
-        return staged
     }
-
-    /// Temporary copies waiting to be imported are named with this prefix.
-    static let stagingPrefix = "import_staging_"
 
     // MARK: - Rules
 

@@ -10,8 +10,15 @@ enum LibraryDisplayMode: String, CaseIterable {
 struct DateLibraryView: View {
     var onSelectClip: ((SavedClip) -> Void)? = nil   // nil = normal PlayerView navigation
     var navigationTitle: String = "日期記錄"
+    /// Called with a video the user has just imported. Giving this puts the
+    /// "匯入影片" card under the mode picker; nil (the default) = no import here.
+    var onImportedClip: ((SavedClip) -> Void)? = nil
+    /// What the page says while the library is empty.
+    var emptyTitle: String = "還沒有錄製記錄"
+    var emptyMessage: String = "去拍攝頁面開始錄製並儲存片段"
 
     @ObservedObject private var store = ClipStore.shared
+    @State private var isImporting = false
     @State private var displayMode: LibraryDisplayMode = .folder
     @State private var durations: [String: Double] = [:]
     @State private var showCreateFolder = false
@@ -35,15 +42,25 @@ struct DateLibraryView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
 
+                if let onImportedClip {
+                    ClipImportCard(isImporting: $isImporting, onImported: onImportedClip)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 10)
+                }
+
                 if displayMode == .folder {
                     folderView
                 } else {
                     dateView
                 }
             }
+
+            if isImporting { ImportingOverlay() }
         }
         .navigationTitle(navigationTitle)
         .brandNavigationBar()
+        // Nothing else can be done while a video is being imported — going back included.
+        .navigationBarBackButtonHidden(isImporting)
         .toolbar {
             if displayMode == .folder {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -54,6 +71,7 @@ struct DateLibraryView: View {
                         Image(systemName: "folder.badge.plus")
                             .foregroundColor(.white)
                     }
+                    .disabled(isImporting)
                 }
             }
         }
@@ -149,9 +167,9 @@ struct DateLibraryView: View {
             Image(systemName: "calendar.badge.clock")
                 .font(.system(size: 52))
                 .foregroundColor(.white.opacity(0.4))
-            Text("還沒有錄製記錄")
+            Text(emptyTitle)
                 .font(.headline).foregroundColor(.white)
-            Text("去拍攝頁面開始錄製並儲存片段")
+            Text(emptyMessage)
                 .font(.caption).foregroundColor(.white.opacity(0.6))
                 .multilineTextAlignment(.center)
         }

@@ -86,7 +86,6 @@ func testClipImport() async {
     try? fm.createDirectory(at: library, withIntermediateDirectories: true)
     defer { try? fm.removeItem(at: work) }
     func names(_ dir: URL) -> Set<String> { Set((try? fm.contentsOfDirectory(atPath: dir.path)) ?? []) }
-    func staged() -> Set<String> { names(fm.temporaryDirectory).filter { $0.hasPrefix(ClipImporter.stagingPrefix) } }
     /// What importing `source` ends in: the clip, or the error.
     func attempt(_ source: URL, into dir: URL, now: Date = Date()) async -> Result<SavedClip, ClipImporter.ImportError> {
         do { return .success(try await ClipImporter.importVideo(from: source, into: dir, now: now)) }
@@ -197,29 +196,17 @@ func testClipImport() async {
               "複製不了時回報原因（\(copyText)）")
     } else { check(false, "複製不了時回報「無法複製影片」（結果：\(String(describing: copyError))）") }
 
-    // ── A video handed over by the photo picker: temporary copy first ──
+    // ── The form the pickers use: the outcome as a value ──
     check(ClipImporter.ImportError.photoLibraryFailed.errorDescription == "無法從相簿取得這支影片，請確認網路後再試一次",
           "說明文字：無法從相簿取得這支影片")
-    let stagedBefore = staged()
     before = names(library)
-    if let temporary = try? ClipImporter.stageTemporaryCopy(of: movie) {
-        check(fm.fileExists(atPath: temporary.path) && temporary.pathExtension == "mov" && staged().count == stagedBefore.count + 1,
-              "相簿交出的影片先複製成暫存檔")
-        let picked = try? await ClipImporter.importVideo(fromTemporaryCopy: temporary, into: library,
-                                                         now: now.addingTimeInterval(5))
-        check(picked != nil && (try? Data(contentsOf: picked!.url)) == sourceBytes, "再由暫存檔匯入片段庫")
-        check(!fm.fileExists(atPath: temporary.path) && staged() == stagedBefore, "匯入成功後暫存檔已刪除")
-    } else { check(false, "相簿交出的影片可以複製成暫存檔") }
-    if let temporary = try? ClipImporter.stageTemporaryCopy(of: long) {
-        before = names(library)
-        let rejected = try? await ClipImporter.importVideo(fromTemporaryCopy: temporary, into: library)
-        check(rejected == nil && !fm.fileExists(atPath: temporary.path) && staged() == stagedBefore && names(library) == before,
-              "匯入失敗時，暫存檔一樣會刪除，片段庫也沒有留下檔案")
-    } else { check(false, "長影片可以複製成暫存檔") }
-    var stagingError: ClipImporter.ImportError?
-    do { _ = try ClipImporter.stageTemporaryCopy(of: sources.appendingPathComponent("gone.mov")) }
-    catch { stagingError = error as? ClipImporter.ImportError }
-    check(stagingError == .photoLibraryFailed && staged() == stagedBefore, "相簿交不出檔案時回報失敗，暫存資料夾沒有留下檔案")
+    let good = await ClipImporter.result(importingFrom: movie, into: library)
+    let bad = await ClipImporter.result(importingFrom: long, into: library)
+    let goodClip = try? good.get()
+    check(goodClip != nil && names(library).subtracting(before) == [goodClip?.id ?? ""] && failure(bad) == .tooLong(seconds: 62),
+          "挑選器用的入口：成功時回傳片段，失敗時回傳原因，不留檔案")
+    check(names(fm.temporaryDirectory).filter { $0.hasPrefix(ClipImporter.filePrefix) && !$0.hasPrefix("import_test_") }.isEmpty,
+          "暫存資料夾沒有留下匯入的檔案")
 
     // ── In the real library, treated like a recorded clip ──
     let realDir = ClipStore.clipsDirectory

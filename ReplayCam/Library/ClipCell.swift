@@ -66,6 +66,23 @@ struct ClipCell: View {
                 Spacer()
             }
 
+            // Bottom-left: marks a video brought in from Photos or Files
+            if clip.isImported {
+                VStack {
+                    Spacer()
+                    HStack {
+                        Text("匯入")
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 5).padding(.vertical, 2)
+                            .background(Color.black.opacity(0.55),
+                                        in: RoundedRectangle(cornerRadius: 3))
+                            .padding(5)
+                        Spacer()
+                    }
+                }
+            }
+
             // Bottom-right: time label
             VStack {
                 Spacer()

@@ -329,7 +329,7 @@ struct PoseAnalysisResultView: View {
             let outURL = try await SkeletonVideoExporter.export(url: clip.url, analyses: analyses) { p in
                 Task { @MainActor in exportProgress = p }
             }
-            try await SkeletonVideoExporter.saveToPhotoLibrary(url: outURL)
+            try await PhotoLibrarySaver.saveVideo(at: outURL)
             exportResult = ExportResultAlert(message: "含骨架的影片已儲存到相簿", isError: false)
         } catch {
             exportResult = ExportResultAlert(message: error.localizedDescription, isError: true)

@@ -1,6 +1,5 @@
 import AVFoundation
 import os
-import Photos
 import UIKit
 
 /// What happened when a clip was captured, stored inside the clip itself so a
@@ -216,25 +215,14 @@ enum VideoExporter {
         return dest
     }
 
-    static func saveToPhotoLibrary(url: URL) async throws {
-        let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
-        guard status == .authorized || status == .limited else {
-            throw ExportError.noPhotoLibraryPermission
-        }
-        try await PHPhotoLibrary.shared().performChanges {
-            PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: url)
-        }
-    }
-
     enum ExportError: LocalizedError {
-        case noFrames, cannotAddInput, startFailed, exportFailed, noPhotoLibraryPermission
+        case noFrames, cannotAddInput, startFailed, exportFailed
         var errorDescription: String? {
             switch self {
             case .noFrames:                return "沒有可儲存的畫面"
             case .cannotAddInput:          return "無法建立影片輸入"
             case .startFailed:             return "無法開始寫入"
             case .exportFailed:            return "影片匯出失敗"
-            case .noPhotoLibraryPermission: return "需要相簿權限才能儲存"
             }
         }
     }

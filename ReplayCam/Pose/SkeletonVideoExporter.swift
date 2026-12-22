@@ -1,6 +1,5 @@
 import AVFoundation
 import CoreGraphics
-import Photos
 import UIKit
 
 enum SkeletonVideoExporter {
@@ -222,20 +221,8 @@ enum SkeletonVideoExporter {
         return outBuffer
     }
 
-    // MARK: - Save to photo library
-
-    static func saveToPhotoLibrary(url: URL) async throws {
-        let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
-        guard status == .authorized || status == .limited else {
-            throw ExportError.noPhotoPermission
-        }
-        try await PHPhotoLibrary.shared().performChanges {
-            PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: url)
-        }
-    }
-
     enum ExportError: LocalizedError {
-        case noVideoTrack, readerSetupFailed, writerSetupFailed, readFailed, writeFailed, noPhotoPermission
+        case noVideoTrack, readerSetupFailed, writerSetupFailed, readFailed, writeFailed
         var errorDescription: String? {
             switch self {
             case .readFailed:         return "影片讀取失敗"
@@ -243,7 +230,6 @@ enum SkeletonVideoExporter {
             case .readerSetupFailed:  return "無法建立影片讀取器"
             case .writerSetupFailed:  return "無法建立影片寫入器"
             case .writeFailed:        return "影片寫入失敗"
-            case .noPhotoPermission:  return "需要相簿權限才能儲存"
             }
         }
     }

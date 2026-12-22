@@ -47,7 +47,9 @@ struct PoseAnalysisResultView: View {
                 let topY = geo.safeAreaInsets.top + (isPortrait ? 52 : 30)
 
                 Button {
-                    if let obs = timeObserver { player?.removeTimeObserver(obs) }
+                    // Quiet at once. The player is let go of when the page has gone
+                    // (`onDisappear`), so the picture stays put while the page slides away.
+                    player?.pause()
                     dismiss()
                 } label: {
                     Image(systemName: "xmark")
@@ -97,6 +99,7 @@ struct PoseAnalysisResultView: View {
             )
         }
         .task { await runAnalysis() }
+        .onDisappear { stopPlayback() }
     }
 
     // MARK: - Progress view
@@ -237,13 +240,29 @@ struct PoseAnalysisResultView: View {
         isExporting = false
     }
 
+    // MARK: - Leaving the page
+
+    /// Stops the clip and lets go of the player once the page has gone, so nothing
+    /// keeps playing — or keeps the player alive — after that.
+    private func stopPlayback() {
+        player?.pause()
+        if let timeObserver { player?.removeTimeObserver(timeObserver) }
+        timeObserver = nil
+        player = nil
+    }
+
     // MARK: - Analysis task
 
     private func runAnalysis() async {
         let analyzer = VideoAnalyzer()
-        analyses = await analyzer.analyze(url: clip.url) { p in
+        let found = await analyzer.analyze(url: clip.url) { p in
             Task { @MainActor in progress = p }
         }
+        // The page was closed while the analysis ran. Starting the player now would
+        // play the clip — and its sound, for an imported video — with no page to
+        // show it on and nothing to stop it.
+        guard !Task.isCancelled else { return }
+        analyses = found
 
         let p = AVPlayer(url: clip.url)
         let interval = CMTime(seconds: 1.0 / 30.0, preferredTimescale: 600)

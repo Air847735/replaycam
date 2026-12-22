@@ -23,6 +23,8 @@ actor VideoAnalyzer {
         self.modelPath = modelPath
     }
 
+    /// Stops early and returns nothing when the task it runs in is cancelled — the
+    /// page that asked was closed, so nobody is waiting for the result.
     func analyze(url: URL, progress: @escaping @Sendable (Double) -> Void) async -> [FrameAnalysis] {
         let asset = AVURLAsset(url: url)
         guard let duration = try? await asset.load(.duration) else { return [] }
@@ -40,6 +42,7 @@ actor VideoAnalyzer {
         results.reserveCapacity(frameCount)
 
         for i in 0..<frameCount {
+            if Task.isCancelled { return [] }
             let t = totalSeconds * Double(i) / Double(frameCount - 1)
             let cmTime = CMTime(seconds: t, preferredTimescale: 600)
 

@@ -212,6 +212,18 @@ func testPoseLandmarkMap() {
 // MARK: - The real model
 
 /// Collects the progress values an analysis reports.
+/// Holds a running task so that it can be cancelled from inside its own callback.
+private final class TaskSwitch: @unchecked Sendable {
+    private let lock = NSLock()
+    private var task: Task<[FrameAnalysis], Never>?
+    private var wanted = false
+    func attach(_ task: Task<[FrameAnalysis], Never>) {
+        lock.lock(); self.task = task; let cancelNow = wanted; lock.unlock()
+        if cancelNow { task.cancel() }
+    }
+    func cancel() { lock.lock(); wanted = true; let t = task; lock.unlock(); t?.cancel() }
+}
+
 private final class ProgressLog: @unchecked Sendable {
     private let lock = NSLock()
     private var stored: [Double] = []
@@ -328,6 +340,23 @@ func testPoseDetector() async {
     let reported = log.values
     check(reported.last == 1.0 && zip(reported, reported.dropFirst()).allSatisfy { $0 <= $1 } && reported.count == analyses.count + 1,
           "進度由 0 逐步回報到 1")
+
+    // The page was closed while the analysis ran: the rest of the clip is not analysed.
+    let stopLog = ProgressLog(), stopSwitch = TaskSwitch()
+    let stoppable = VideoAnalyzer(modelPath: modelPath)
+    started = Date()
+    let running = Task {
+        await stoppable.analyze(url: clip) { value in
+            stopLog.add(value)
+            if stopLog.values.count == 3 { stopSwitch.cancel() }
+        }
+    }
+    stopSwitch.attach(running)
+    let stopped = await running.value
+    let stopReports = stopLog.values
+    print("    分析到第 3 張時取消：回報了 \(stopReports.count) 次進度，耗時 \(String(format: "%.2f", Date().timeIntervalSince(started))) 秒")
+    check(stopped.isEmpty && stopReports.count <= 4 && stopReports.last != 1.0,
+          "分析到一半被取消（分析頁被關掉）：馬上停下來，剩下的畫面不再分析（共 20 張，取消後只回報了 \(stopReports.count) 次進度）")
 
     // The skeleton video made from that analysis has the skeleton on the person.
     let shoulder = early.first?.poses.first?.keypoints[CocoKeypoint.leftShoulder.rawValue]

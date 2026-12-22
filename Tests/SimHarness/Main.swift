@@ -11,6 +11,7 @@ struct Harness {
         testFormatPicker()
         testFrameBuffer()
         testClipGrouping()
+        testCaptureScreenMath()
         testScrubberMath()
         testAngleSeries()
         testJointAngles()

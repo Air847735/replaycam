@@ -2,19 +2,6 @@ import SwiftUI
 import AVKit
 import Charts
 
-// AVPlayerViewController wrapper with no playback controls (removes AirPlay button)
-private struct AnalysisVideoContainer: UIViewControllerRepresentable {
-    let player: AVPlayer
-    func makeUIViewController(context: Context) -> AVPlayerViewController {
-        let vc = AVPlayerViewController()
-        vc.player = player
-        vc.showsPlaybackControls = false
-        vc.videoGravity = .resizeAspect
-        return vc
-    }
-    func updateUIViewController(_ vc: AVPlayerViewController, context: Context) {}
-}
-
 private struct AngleSelection: Identifiable {
     let name: String
     var id: String { name }
@@ -146,7 +133,7 @@ struct PoseAnalysisResultView: View {
                 // Landscape: video left, right panel switches between grid and chart
                 HStack(spacing: 0) {
                     if let player {
-                        AnalysisVideoContainer(player: player)
+                        PlainVideoPlayer(player: player)
                             .overlay(skeletonOverlay, alignment: .center)
                             .frame(width: geo.size.width * 0.58)
                     }
@@ -188,7 +175,7 @@ struct PoseAnalysisResultView: View {
                 // Portrait: video top, grid fills remaining space; chart via sheet
                 VStack(spacing: 0) {
                     if let player {
-                        AnalysisVideoContainer(player: player)
+                        PlainVideoPlayer(player: player)
                             .aspectRatio(9/16, contentMode: .fit)
                             .overlay(skeletonOverlay, alignment: .center)
                     }
@@ -219,15 +206,8 @@ struct PoseAnalysisResultView: View {
     }
 
     private var landscapeGradient: some View {
-        LinearGradient(
-            colors: [
-                Color(red: 0.06, green: 0.04, blue: 0.14),
-                Color(red: 0.04, green: 0.08, blue: 0.18),
-            ],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
-        .ignoresSafeArea()
+        Theme.posePanelGradient
+            .ignoresSafeArea()
     }
 
     // MARK: - Skeleton overlay
@@ -367,11 +347,7 @@ private struct LandscapeChartPanel<Content: View>: View {
 
     @State private var dragOffset: CGFloat = 0
 
-    private let bg = LinearGradient(
-        colors: [Color(red: 0.06, green: 0.04, blue: 0.14),
-                 Color(red: 0.04, green: 0.08, blue: 0.18)],
-        startPoint: .topLeading, endPoint: .bottomTrailing
-    )
+    private let bg = Theme.posePanelGradient
 
     private let topInset: CGFloat = 44  // gap showing grid behind
 

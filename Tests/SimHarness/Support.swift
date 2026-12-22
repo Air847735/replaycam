@@ -9,11 +9,6 @@ func check(_ cond: @autoclosure () -> Bool, _ msg: String) {
     if cond() { print("  ✅ \(msg)") } else { failures += 1; print("  ❌ \(msg)") }
 }
 
-// Same helper the app defines in ContentView.swift (not compiled into the harness).
-extension Comparable {
-    func clamped(to range: ClosedRange<Self>) -> Self { min(max(self, range.lowerBound), range.upperBound) }
-}
-
 /// A black frame with a white vertical bar whose x-position encodes time (0...1).
 func makeFrameJPEG(progress: Double, size: CGSize = CGSize(width: 1080, height: 1920)) -> Data {
     let fmt = UIGraphicsImageRendererFormat(); fmt.scale = 1; fmt.opaque = true

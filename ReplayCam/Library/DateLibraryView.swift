@@ -1,26 +1,6 @@
 import SwiftUI
 import AVFoundation
 
-// MARK: - Shared background
-
-private struct TISSBackground: View {
-    var body: some View {
-        ZStack {
-            LinearGradient(
-                colors: [
-                    Color(red: 0.04, green: 0.16, blue: 0.30),
-                    Color(red: 0.02, green: 0.22, blue: 0.22)
-                ],
-                startPoint: .topLeading, endPoint: .bottomTrailing
-            )
-            Image("tiss_pattern")
-                .resizable(resizingMode: .tile)
-                .opacity(0.13)
-        }
-        .ignoresSafeArea()
-    }
-}
-
 // MARK: - Date group model
 
 struct DateGroup: Identifiable {
@@ -69,7 +49,7 @@ struct DateLibraryView: View {
 
     var body: some View {
         ZStack {
-            TISSBackground()
+            BrandBackground()
 
             VStack(spacing: 0) {
                 // Mode picker
@@ -93,7 +73,7 @@ struct DateLibraryView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarColorScheme(.dark, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
-        .toolbarBackground(Color(red: 0.04, green: 0.16, blue: 0.30), for: .navigationBar)
+        .toolbarBackground(Theme.navigationBar, for: .navigationBar)
         .toolbar {
             if displayMode == .folder {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -133,8 +113,8 @@ struct DateLibraryView: View {
                     NavigationLink(destination: FolderDetailView(folder: folder, onSelectClip: onSelectClip)) {
                         FolderRow(folder: folder)
                     }
-                    .listRowBackground(Color.white.opacity(0.08))
-                    .listRowSeparatorTint(Color.white.opacity(0.15))
+                    .listRowBackground(Theme.rowFill)
+                    .listRowSeparatorTint(Theme.rowSeparator)
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                         Button(role: .destructive) {
                             store.deleteFolder(folder)
@@ -149,7 +129,7 @@ struct DateLibraryView: View {
                     Label("新增資料夾", systemImage: "folder.badge.plus")
                         .foregroundColor(.white.opacity(0.75))
                 }
-                .listRowBackground(Color.white.opacity(0.05))
+                .listRowBackground(Theme.rowFillSubtle)
             } header: {
                 Text("資料夾")
                     .foregroundColor(.white.opacity(0.5))
@@ -162,8 +142,8 @@ struct DateLibraryView: View {
                         NavigationLink(destination: DayDetailView(group: group, onSelectClip: onSelectClip)) {
                             DateGroupRow(group: group, totalDuration: durations[group.id])
                         }
-                        .listRowBackground(Color.white.opacity(0.08))
-                        .listRowSeparatorTint(Color.white.opacity(0.15))
+                        .listRowBackground(Theme.rowFill)
+                        .listRowSeparatorTint(Theme.rowSeparator)
                     }
                 } header: {
                     Text("未分類")
@@ -190,8 +170,8 @@ struct DateLibraryView: View {
                     NavigationLink(destination: DayDetailView(group: group, showAllClips: true, onSelectClip: onSelectClip)) {
                         DateGroupRow(group: group, totalDuration: durations[group.id])
                     }
-                    .listRowBackground(Color.white.opacity(0.08))
-                    .listRowSeparatorTint(Color.white.opacity(0.15))
+                    .listRowBackground(Theme.rowFill)
+                    .listRowSeparatorTint(Theme.rowSeparator)
                 }
                 .scrollContentBackground(.hidden)
                 .listStyle(.insetGrouped)
@@ -269,18 +249,13 @@ struct DateGroupRow: View {
                     .foregroundColor(.white.opacity(0.65))
                 if let dur = totalDuration, dur > 0 {
                     Text("·").foregroundColor(.white.opacity(0.4)).font(.caption)
-                    Label(formatDuration(dur), systemImage: "clock")
+                    Label(TimeFormat.duration(dur), systemImage: "clock")
                         .font(.caption)
                         .foregroundColor(.white.opacity(0.65))
                 }
             }
         }
         .padding(.vertical, 4)
-    }
-
-    private func formatDuration(_ s: Double) -> String {
-        let t = Int(s.rounded())
-        return t >= 60 ? "\(t / 60) 分 \(t % 60) 秒" : "\(t) 秒"
     }
 }
 
@@ -304,7 +279,7 @@ struct FolderDetailView: View {
 
     var body: some View {
         ZStack {
-            TISSBackground()
+            BrandBackground()
 
             if isEmpty {
                 VStack(spacing: 14) {
@@ -328,8 +303,8 @@ struct FolderDetailView: View {
                                 NavigationLink(destination: FolderDetailView(folder: sub, depth: depth + 1, onSelectClip: onSelectClip)) {
                                     FolderRow(folder: sub)
                                 }
-                                .listRowBackground(Color.white.opacity(0.08))
-                                .listRowSeparatorTint(Color.white.opacity(0.15))
+                                .listRowBackground(Theme.rowFill)
+                                .listRowSeparatorTint(Theme.rowSeparator)
                                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                                     Button(role: .destructive) {
                                         store.deleteFolder(sub)
@@ -350,8 +325,8 @@ struct FolderDetailView: View {
                                 NavigationLink(destination: DayDetailView(group: group, folderID: folder.id, onSelectClip: onSelectClip)) {
                                     DateGroupRow(group: group, totalDuration: durations[group.id])
                                 }
-                                .listRowBackground(Color.white.opacity(0.08))
-                                .listRowSeparatorTint(Color.white.opacity(0.15))
+                                .listRowBackground(Theme.rowFill)
+                                .listRowSeparatorTint(Theme.rowSeparator)
                             }
                         } header: {
                             Text("片段")
@@ -368,7 +343,7 @@ struct FolderDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarColorScheme(.dark, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
-        .toolbarBackground(Color(red: 0.04, green: 0.16, blue: 0.30), for: .navigationBar)
+        .toolbarBackground(Theme.navigationBar, for: .navigationBar)
         .toolbar {
             if depth < 5 {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -480,7 +455,7 @@ struct DayDetailView: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            TISSBackground()
+            BrandBackground()
 
             if currentClips.isEmpty {
                 Text("這天的片段已全部刪除")
@@ -550,7 +525,7 @@ struct DayDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarColorScheme(.dark, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
-        .toolbarBackground(Color(red: 0.04, green: 0.16, blue: 0.30), for: .navigationBar)
+        .toolbarBackground(Theme.navigationBar, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button(isSelecting ? "取消" : "選取") {

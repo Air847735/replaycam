@@ -143,7 +143,7 @@ struct PlayerView: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            VideoContainer(player: model.player)
+            PlainVideoPlayer(player: model.player)
                 .ignoresSafeArea()
                 .onTapGesture { model.togglePlayPause() }
             overlayControls
@@ -217,9 +217,9 @@ struct PlayerView: View {
         VStack(spacing: 14) {
             // Time labels
             HStack {
-                Text(formatTime(model.currentTime))
+                Text(TimeFormat.clock(model.currentTime))
                 Spacer()
-                Text(formatTime(model.duration))
+                Text(TimeFormat.clock(model.duration))
             }
             .font(.system(size: 12, weight: .medium, design: .monospaced))
             .foregroundColor(.white.opacity(0.75))
@@ -275,11 +275,6 @@ struct PlayerView: View {
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
         .background(.ultraThinMaterial, in: Capsule())
-    }
-
-    private func formatTime(_ s: Double) -> String {
-        let t = max(0, Int(s))
-        return String(format: "%d:%02d", t / 60, t % 60)
     }
 }
 
@@ -436,18 +431,4 @@ private struct VideoShareSheet: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
-}
-
-// MARK: - Video container (hides native playback controls)
-
-private struct VideoContainer: UIViewControllerRepresentable {
-    let player: AVPlayer
-    func makeUIViewController(context: Context) -> AVPlayerViewController {
-        let vc = AVPlayerViewController()
-        vc.player = player
-        vc.showsPlaybackControls = false
-        vc.videoGravity = .resizeAspect
-        return vc
-    }
-    func updateUIViewController(_ vc: AVPlayerViewController, context: Context) {}
 }

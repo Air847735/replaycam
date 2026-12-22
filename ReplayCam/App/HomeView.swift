@@ -7,19 +7,7 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                LinearGradient(
-                    colors: [
-                        Color(red: 0.04, green: 0.16, blue: 0.30),
-                        Color(red: 0.02, green: 0.22, blue: 0.22)
-                    ],
-                    startPoint: .topLeading, endPoint: .bottomTrailing
-                )
-                .ignoresSafeArea()
-
-                Image("tiss_pattern")
-                    .resizable(resizingMode: .tile)
-                    .ignoresSafeArea()
-                    .opacity(0.13)
+                BrandBackground()
 
                 GeometryReader { geo in
                     if geo.size.width > geo.size.height {
@@ -52,11 +40,7 @@ struct HomeView: View {
                     icon: "camera.fill",
                     title: "延遲錄影",
                     subtitle: "設定延遲秒數，即時觀看動作回放",
-                    gradient: LinearGradient(
-                        colors: [Color(red: 0.1, green: 0.45, blue: 0.8),
-                                 Color(red: 0.05, green: 0.6, blue: 0.5)],
-                        startPoint: .topLeading, endPoint: .bottomTrailing
-                    )
+                    gradient: Theme.captureGradient
                 )
             }
             .buttonStyle(.plain)
@@ -67,11 +51,7 @@ struct HomeView: View {
                     icon: "figure.run",
                     title: "骨架分析",
                     subtitle: "選取影片，分析關節角度與動作數據",
-                    gradient: LinearGradient(
-                        colors: [Color(red: 0.4, green: 0.15, blue: 0.7),
-                                 Color(red: 0.2, green: 0.1, blue: 0.5)],
-                        startPoint: .topLeading, endPoint: .bottomTrailing
-                    )
+                    gradient: Theme.poseGradient
                 )
             }
             .buttonStyle(.plain)
@@ -136,11 +116,7 @@ struct HomeView: View {
                         icon: "camera.fill",
                         title: "延遲錄影",
                         subtitle: "設定延遲秒數，即時觀看動作回放",
-                        gradient: LinearGradient(
-                            colors: [Color(red: 0.1, green: 0.45, blue: 0.8),
-                                     Color(red: 0.05, green: 0.6, blue: 0.5)],
-                            startPoint: .topLeading, endPoint: .bottomTrailing
-                        )
+                        gradient: Theme.captureGradient
                     )
                 }
                 .buttonStyle(.plain)
@@ -153,11 +129,7 @@ struct HomeView: View {
                             icon: "figure.run",
                             title: "骨架分析",
                             subtitle: "分析關節角度與動作數據",
-                            gradient: LinearGradient(
-                                colors: [Color(red: 0.4, green: 0.15, blue: 0.7),
-                                         Color(red: 0.2, green: 0.1, blue: 0.5)],
-                                startPoint: .topLeading, endPoint: .bottomTrailing
-                            )
+                            gradient: Theme.poseGradient
                         )
                     }
                     .buttonStyle(.plain)
@@ -195,7 +167,7 @@ struct HomeView: View {
         ZStack(alignment: .bottomLeading) {
             Image("tiss_pattern")
                 .resizable(resizingMode: .tile)
-                .opacity(0.12)
+                .opacity(Theme.cardPatternOpacity)
                 .clipShape(RoundedRectangle(cornerRadius: 18))
 
             VStack(alignment: .leading, spacing: 0) {
@@ -225,7 +197,7 @@ struct HomeView: View {
         ZStack(alignment: .bottomLeading) {
             Image("tiss_pattern")
                 .resizable(resizingMode: .tile)
-                .opacity(0.12)
+                .opacity(Theme.cardPatternOpacity)
                 .clipShape(RoundedRectangle(cornerRadius: 22))
 
             VStack(alignment: .leading, spacing: 0) {
@@ -293,7 +265,7 @@ struct HomeView: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 18))
-        .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.white.opacity(0.12), lineWidth: 1))
+        .background(Theme.glassFill, in: RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(Theme.glassStroke, lineWidth: 1))
     }
 }

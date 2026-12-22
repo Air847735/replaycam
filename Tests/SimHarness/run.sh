@@ -18,7 +18,8 @@ OUT="${OUT_DIR:-$(mktemp -d)}"
 # anywhere under ReplayCam/, so moving a file to another folder needs no change here.
 APP_NAMES=(CameraManager.swift SkeletonVideoExporter.swift PoseDetector.swift VideoAnalyzer.swift
            VideoExporter.swift ExportTimeline.swift CaptureFormatPicker.swift TimestampedFrame.swift
-           FrameBuffer.swift UIImage+Video.swift ClipStore.swift AssetWriterSupport.swift)
+           FrameBuffer.swift UIImage+Video.swift ClipStore.swift AssetWriterSupport.swift
+           Comparable+Clamped.swift)
 APP_FILES=()
 for name in $APP_NAMES; do
   found=$(find "$SRC" -name "$name" -type f | head -1)

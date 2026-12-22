@@ -14,20 +14,7 @@ struct SettingsView: View {
 
     var body: some View {
         ZStack {
-            // ── Background: same brand gradient + pattern as HomeView ────
-            LinearGradient(
-                colors: [
-                    Color(red: 0.04, green: 0.16, blue: 0.30),
-                    Color(red: 0.02, green: 0.22, blue: 0.22)
-                ],
-                startPoint: .topLeading, endPoint: .bottomTrailing
-            )
-            .ignoresSafeArea()
-
-            Image("tiss_pattern")
-                .resizable(resizingMode: .tile)
-                .ignoresSafeArea()
-                .opacity(0.13)
+            BrandBackground()
 
             List {
                 // ── Recording ────────────────────────────────────────────────

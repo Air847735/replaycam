@@ -20,12 +20,14 @@ struct DateLibraryView: View {
     @ObservedObject private var store = ClipStore.shared
     @State private var isImporting = false
     @State private var displayMode: LibraryDisplayMode = .folder
-    @State private var durations: [String: Double] = [:]
+    @State private var totals = DayTotals()
     @State private var showCreateFolder = false
     @State private var newFolderName    = ""
 
     private var unassignedGroups: [DateGroup] { ClipGrouping.dateGroups(from: store.unassignedClips) }
     private var allGroups:        [DateGroup] { ClipGrouping.dateGroups(from: store.clips) }
+    /// The days listed in the current mode.
+    private var shownGroups:      [DateGroup] { displayMode == .folder ? unassignedGroups : allGroups }
 
     var body: some View {
         ZStack {
@@ -83,11 +85,13 @@ struct DateLibraryView: View {
             }
             Button("取消", role: .cancel) {}
         }
-        .task(id: store.clips.count) {
-            let groups = displayMode == .folder ? unassignedGroups : allGroups
-            for group in groups where durations[group.id] == nil {
-                let total = await ClipGrouping.totalDuration(of: group.clips)
-                durations[group.id] = total
+        // Runs again whenever a listed day's clips change: a clip saved, imported,
+        // deleted or moved to a folder, or the other mode chosen.
+        .task(id: ClipGrouping.countedClips(in: shownGroups)) {
+            for group in totals.needingCount(among: shownGroups) {
+                let seconds = await ClipGrouping.totalDuration(of: group.clips)
+                guard !Task.isCancelled else { return }
+                totals.set(seconds, for: group)
             }
         }
     }
@@ -125,7 +129,7 @@ struct DateLibraryView: View {
                 Section {
                     ForEach(unassignedGroups) { group in
                         NavigationLink(destination: DayDetailView(group: group, onSelectClip: onSelectClip)) {
-                            DateGroupRow(group: group, totalDuration: durations[group.id])
+                            DateGroupRow(group: group, totalDuration: totals.seconds(for: group))
                         }
                         .libraryRow()
                     }
@@ -150,7 +154,7 @@ struct DateLibraryView: View {
             } else {
                 List(allGroups) { group in
                     NavigationLink(destination: DayDetailView(group: group, showAllClips: true, onSelectClip: onSelectClip)) {
-                        DateGroupRow(group: group, totalDuration: durations[group.id])
+                        DateGroupRow(group: group, totalDuration: totals.seconds(for: group))
                     }
                     .libraryRow()
                 }

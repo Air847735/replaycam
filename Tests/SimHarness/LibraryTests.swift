@@ -57,6 +57,34 @@ func testClipGrouping() {
     check(pick(.folder("none")).isEmpty, "不存在的資料夾沒有片段")
     check(pick(.all, from: clips.reversed()) == ["c.mp4", "a.mp4", "b.mp4"], "排序結果不受輸入順序影響")
 
+    // ── Total playing time of a day ──
+    var totals = DayTotals()
+    let today = groups[0], yesterday = groups[1]
+    check(totals.seconds(for: today) == nil && totals.needingCount(among: groups).map(\.id) == groups.map(\.id),
+          "總時長：還沒算過的日子沒有數字，全部都要算")
+    totals.set(12, for: today)
+    check(totals.seconds(for: today) == 12 && totals.needingCount(among: groups).map(\.id) == [yesterday.id, groups[2].id],
+          "算過的日子記住數字，不用再算")
+    // A clip is added to today (an import, or a new recording).
+    let withNew = ClipGrouping.dateGroups(from: [clip("new", at(0, 23, 59))] + clips, calendar: cal, now: now)
+    check(withNew[0].id == today.id && totals.needingCount(among: withNew).contains { $0.id == today.id },
+          "同一天多了一支片段：這一天要重算")
+    check(totals.seconds(for: withNew[0]) == 12, "重算完成前先顯示原本的數字，不會閃一下消失")
+    totals.set(15, for: withNew[0])
+    check(totals.seconds(for: withNew[0]) == 15 && !totals.needingCount(among: withNew).contains { $0.id == today.id },
+          "重算後換成新的數字")
+    // A clip is deleted, or moved into a folder: the day lists fewer clips.
+    let withFewer = ClipGrouping.dateGroups(from: [clip("new", at(0, 23, 59))] + clips.dropFirst(), calendar: cal, now: now)
+    check(totals.needingCount(among: withFewer).contains { $0.id == today.id }, "同一天少了一支片段：也要重算")
+    // The same clips again need no counting, and other days are left alone.
+    totals.set(5, for: yesterday)
+    check(!totals.needingCount(among: withNew).contains { $0.id == yesterday.id } && totals.seconds(for: yesterday) == 5,
+          "沒有變動的日子不重算")
+    check(ClipGrouping.countedClips(in: groups) == [["a.mp4", "b.mp4", "c.mp4"], ["d.mp4", "e.mp4"], ["f.mp4"]]
+          && ClipGrouping.countedClips(in: groups) != ClipGrouping.countedClips(in: withNew)
+          && ClipGrouping.countedClips(in: withNew) != ClipGrouping.countedClips(in: withFewer),
+          "片段清單有任何變動，都會觸發重新檢查")
+
     // ── Time texts ──
     check(TimeFormat.clock(0) == "0:00" && TimeFormat.clock(7.9) == "0:07" && TimeFormat.clock(92) == "1:32",
           "播放時間格式為 分:秒")

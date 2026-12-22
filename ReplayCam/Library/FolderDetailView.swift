@@ -7,7 +7,7 @@ struct FolderDetailView: View {
     var depth: Int = 1
     var onSelectClip: ((SavedClip) -> Void)? = nil
     @ObservedObject private var store = ClipStore.shared
-    @State private var durations: [String: Double] = [:]
+    @State private var totals = DayTotals()
     @State private var showRename       = false
     @State private var newName          = ""
     @State private var showCreateSub    = false
@@ -61,7 +61,7 @@ struct FolderDetailView: View {
                         Section {
                             ForEach(groups) { group in
                                 NavigationLink(destination: DayDetailView(group: group, folderID: folder.id, onSelectClip: onSelectClip)) {
-                                    DateGroupRow(group: group, totalDuration: durations[group.id])
+                                    DateGroupRow(group: group, totalDuration: totals.seconds(for: group))
                                 }
                                 .libraryRow()
                             }
@@ -121,10 +121,12 @@ struct FolderDetailView: View {
             }
             Button("取消", role: .cancel) {}
         }
-        .task(id: store.clips.count) {
-            for group in groups where durations[group.id] == nil {
-                let total = await ClipGrouping.totalDuration(of: group.clips)
-                durations[group.id] = total
+        // Runs again whenever a listed day's clips change.
+        .task(id: ClipGrouping.countedClips(in: groups)) {
+            for group in totals.needingCount(among: groups) {
+                let seconds = await ClipGrouping.totalDuration(of: group.clips)
+                guard !Task.isCancelled else { return }
+                totals.set(seconds, for: group)
             }
         }
     }

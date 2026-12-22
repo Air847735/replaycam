@@ -8,6 +8,12 @@ actor VideoAnalyzer {
     /// Pictures analysed per second of video.
     private let sampleFPS: Double = 10
 
+    /// Pictures are scaled down, if needed, so that their longer side is at most
+    /// this many pixels before they are analysed. The app's own clips (1080×1920)
+    /// are within it and are analysed as they are; a 4K video is analysed much
+    /// faster. Joint positions are fractions of the picture, so they do not change.
+    static let maxPictureSide: CGFloat = 1920
+
     private let modelPath: String?
     /// Created on first use, so the model is loaded here and not on the main thread.
     private lazy var detector = PoseDetector(modelPath: modelPath)
@@ -25,6 +31,7 @@ actor VideoAnalyzer {
 
         let gen = AVAssetImageGenerator(asset: asset)
         gen.appliesPreferredTrackTransform = true
+        gen.maximumSize = CGSize(width: Self.maxPictureSide, height: Self.maxPictureSide)
         gen.requestedTimeToleranceBefore = CMTime(seconds: 0.05, preferredTimescale: 600)
         gen.requestedTimeToleranceAfter  = CMTime(seconds: 0.05, preferredTimescale: 600)
 

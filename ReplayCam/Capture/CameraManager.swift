@@ -3,8 +3,14 @@ import Combine
 import os
 import UIKit
 
+/// The capture screen's model: what it shows and what it can ask the camera to do.
+///
+/// The work itself is done by three helpers — `CaptureSessionController` (the
+/// camera session), `FrameProcessor` (every frame: buffer and pictures) and
+/// `CaptureEventMonitor` (system notifications). This class connects them and
+/// keeps the published state.
 @MainActor
-final class CameraManager: NSObject, ObservableObject {
+final class CameraManager: ObservableObject {
     @Published var realtimeImage: UIImage?
     @Published var delayedImage: UIImage?
     @Published var isRunning = false
@@ -31,23 +37,22 @@ final class CameraManager: NSObject, ObservableObject {
     nonisolated(unsafe) var targetFPS: Int32 = 30
     nonisolated(unsafe) var cameraPosition: AVCaptureDevice.Position = .back
 
-    nonisolated private static let log = Logger(subsystem: "com.tiss.ReplayCam", category: "camera")
+    private static let log = Logger(subsystem: "com.tiss.ReplayCam", category: "camera")
     /// How much history survives a memory warning.
     private static let memoryWarningKeepSeconds: TimeInterval = 15
 
     /// The per-frame work: buffering the frames and producing the two pictures.
-    private let frames = FrameProcessor()
-    private let sessionQueue = DispatchQueue(label: "com.replaycam.session", qos: .userInitiated)
-
-    // ── Touched only on `sessionQueue` ──────────────────────────────────────
-    nonisolated(unsafe) private var captureSession: AVCaptureSession?
-    nonisolated(unsafe) private var videoConnection: AVCaptureConnection?
-
+    private let frames: FrameProcessor
+    /// The camera session.
+    private let session: CaptureSessionController
+    /// System notifications while the camera is on.
+    private let events = CaptureEventMonitor()
     private var bufferTimer: AnyCancellable?
-    private var observers: [NSObjectProtocol] = []
 
-    override init() {
-        super.init()
+    init() {
+        let frames = FrameProcessor()
+        self.frames = frames
+        session = CaptureSessionController(frames: frames)
         frames.onLivePicture = { [weak self] picture in self?.realtimeImage = picture }
         frames.onDelayedPicture = { [weak self] picture in self?.delayedImage = picture }
     }
@@ -55,16 +60,17 @@ final class CameraManager: NSObject, ObservableObject {
     // MARK: - Public API
 
     func checkPermissions() {
-        switch AVCaptureDevice.authorizationStatus(for: .video) {
-        case .authorized:    setupCamera()
+        let status = AVCaptureDevice.authorizationStatus(for: .video)
+        switch status {
+        case .authorized:
+            setupCamera()
         case .notDetermined:
             Task {
                 let granted = await AVCaptureDevice.requestAccess(for: .video)
-                if granted { setupCamera() } else { errorMessage = "需要相機權限才能使用" }
+                if granted { setupCamera() } else { errorMessage = CaptureMessages.permissionRefused }
             }
-        case .denied:        errorMessage = "請到設定中開啟相機權限"
-        case .restricted:    errorMessage = "相機權限受限"
-        @unknown default:    break
+        default:
+            if let problem = CaptureMessages.permissionProblem(for: status) { errorMessage = problem }
         }
     }
 
@@ -109,15 +115,14 @@ final class CameraManager: NSObject, ObservableObject {
     /// Stops the camera and releases the buffered frames. Call when leaving the camera screen.
     func stop() {
         bufferTimer = nil
-        removeObservers()
+        events.stop()
         UIDevice.current.endGeneratingDeviceOrientationNotifications()
         isRunning = false
         isStalled = false
         interruptionMessage = nil
         bufferFrameCount = 0
         bufferDuration = 0
-        // Strong capture: keep the manager alive until the camera is really stopped.
-        sessionQueue.async { self.teardownSession() }
+        session.stop()
     }
 
     /// Publishes buffer status twice a second and notices when frames stop arriving.
@@ -130,6 +135,47 @@ final class CameraManager: NSObject, ObservableObject {
     /// Frees memory by keeping only the most recent part of the buffer.
     func trimBuffer(toLast seconds: TimeInterval) {
         frames.trim(toLast: seconds)
+    }
+
+    /// Handles one camera frame: stores it in the rolling buffer and refreshes the
+    /// live and delayed pictures. The real camera delivers its frames straight to
+    /// the frame processor; this is the same entry point for tests, which have no camera.
+    nonisolated func process(_ sampleBuffer: CMSampleBuffer) {
+        frames.process(sampleBuffer)
+    }
+
+    /// Counts a frame the system discarded. For tests, like `process(_:)`.
+    nonisolated func noteDroppedFrame(reason: String?) {
+        frames.noteDroppedFrame(reason: reason)
+    }
+
+    /// Reacts to something the system did while the camera is on.
+    func handle(_ event: CaptureEvent) {
+        switch event {
+        case .orientationChanged(let orientation):
+            guard orientation.isValidInterfaceOrientation else { return }
+            session.setOrientation(CaptureSessionController.videoOrientation(for: orientation))
+
+        case .memoryWarning:
+            Self.log.warning("memory warning: trimming buffer")
+            trimBuffer(toLast: Self.memoryWarningKeepSeconds)
+
+        case .interrupted(let reasonCode):
+            let reason = reasonCode.flatMap(AVCaptureSession.InterruptionReason.init(rawValue:))
+            Self.log.warning("capture interrupted, reason \(reasonCode ?? -1)")
+            interruptionMessage = CaptureMessages.interruption(for: reason)
+
+        case .interruptionEnded:
+            interruptionMessage = nil
+
+        case .thermalStateChanged(let state):
+            Self.log.warning("thermal state changed to \(state.rawValue) (0 nominal … 3 critical)")
+
+        case .runtimeError(let description):
+            // The capture pipeline failed (e.g. media services were reset): start it again.
+            Self.log.error("capture runtime error: \(description)")
+            session.restartIfStopped()
+        }
     }
 
     // MARK: - Status
@@ -147,237 +193,29 @@ final class CameraManager: NSObject, ObservableObject {
         if stalled != isStalled { isStalled = stalled }
     }
 
-    // MARK: - Session setup / teardown
+    // MARK: - Starting the camera
 
     private func setupCamera() {
         UIDevice.current.beginGeneratingDeviceOrientationNotifications()
-        let initialOrientation = Self.avOrientation(for: UIDevice.current.orientation)
-        let position = cameraPosition
         let requested = Int(targetFPS)
 
-        sessionQueue.async { [weak self] in
+        session.start(
+            position: cameraPosition,
+            requestedFPS: requested,
+            orientation: CaptureSessionController.videoOrientation(for: UIDevice.current.orientation)
+        ) { [weak self] result in
             guard let self else { return }
-            self.teardownSession()   // no-op the first time; stops the old camera when switching
-
-            let session = AVCaptureSession()
-            session.beginConfiguration()
-            session.sessionPreset = .high
-
-            guard
-                let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: position),
-                let input  = try? AVCaptureDeviceInput(device: device),
-                session.canAddInput(input)
-            else {
-                Task { @MainActor in self.errorMessage = "找不到相機" }
-                return
-            }
-            session.addInput(input)
-
-            // Pick a format that really supports the requested frame rate at ≤1080p.
-            // Asking a format for a rate it cannot do raises an exception (crash),
-            // so fall back to a lower rate instead and tell the user.
-            let choice = CaptureFormatPicker.resolve(
-                requestedFPS: requested,
-                formats: device.formats.map(CaptureFormatCandidate.init(format:))
-            )
-            var chosenFPS = 30
-            do {
-                try device.lockForConfiguration()
-                if let index = choice.index {
-                    device.activeFormat = device.formats[index]
-                    chosenFPS = choice.fps
-                }
-                if CaptureFormatCandidate(format: device.activeFormat).supports(fps: chosenFPS) {
-                    let frameDuration = CMTime(value: 1, timescale: CMTimeScale(chosenFPS))
-                    device.activeVideoMinFrameDuration = frameDuration
-                    device.activeVideoMaxFrameDuration = frameDuration
-                }
-                device.unlockForConfiguration()
-            } catch {
-                Self.log.error("lockForConfiguration failed: \(error.localizedDescription)")
-            }
-            let fps = chosenFPS
-            self.frames.configure(fps: fps)
-
-            let dims = CMVideoFormatDescriptionGetDimensions(device.activeFormat.formatDescription)
-            Self.log.info("camera format \(dims.width)x\(dims.height) @ \(fps)fps (requested \(requested))")
-
-            let output = AVCaptureVideoDataOutput()
-            output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
-            output.alwaysDiscardsLateVideoFrames = true
-            output.setSampleBufferDelegate(self, queue: self.frames.queue)
-
-            guard session.canAddOutput(output) else {
-                Task { @MainActor in self.errorMessage = "無法建立影片輸出" }
-                return
-            }
-            session.addOutput(output)
-
-            if let conn = output.connection(with: .video) {
-                self.videoConnection = conn
-                // Enable intrinsics delivery on the connection (for 3D pose accuracy)
-                if conn.isCameraIntrinsicMatrixDeliverySupported {
-                    conn.isCameraIntrinsicMatrixDeliveryEnabled = true
-                }
-                if conn.isVideoOrientationSupported {
-                    conn.videoOrientation = initialOrientation
-                }
-            }
-
-            session.commitConfiguration()
-            self.captureSession = session
-            session.startRunning()
-
-            Task { @MainActor [weak self] in
-                guard let self else { return }
+            switch result {
+            case .failure(let problem):
+                self.errorMessage = problem.message
+            case .success(let started):
                 self.errorMessage = ""
                 self.isRunning = true
-                self.activeFPS = fps
-                self.fpsNotice = fps < requested
-                    ? "此鏡頭不支援 \(requested)fps，已改用 \(fps)fps"
-                    : nil
-                self.installObservers(for: session)
+                self.activeFPS = started.fps
+                self.fpsNotice = CaptureMessages.fpsNotice(requested: requested, actual: started.fps)
+                self.events.start(for: started.session) { [weak self] event in self?.handle(event) }
                 self.startMonitoring()
             }
         }
-    }
-
-    /// Stops the current session (if any) and forgets every buffered frame.
-    /// Runs on `sessionQueue`.
-    nonisolated private func teardownSession() {
-        captureSession?.stopRunning()
-        captureSession = nil
-        videoConnection = nil
-        // Waits for any frame still being processed.
-        frames.reset()
-    }
-
-    // MARK: - Notifications
-
-    private func installObservers(for session: AVCaptureSession) {
-        removeObservers()
-        let center = NotificationCenter.default
-
-        observers.append(center.addObserver(
-            forName: UIDevice.orientationDidChangeNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                let o = UIDevice.current.orientation
-                guard o.isValidInterfaceOrientation else { return }
-                let orientation = Self.avOrientation(for: o)
-                self.sessionQueue.async { self.videoConnection?.videoOrientation = orientation }
-            }
-        })
-
-        observers.append(center.addObserver(
-            forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                Self.log.warning("memory warning: trimming buffer")
-                self?.trimBuffer(toLast: Self.memoryWarningKeepSeconds)
-            }
-        })
-
-        observers.append(center.addObserver(
-            forName: AVCaptureSession.wasInterruptedNotification, object: session, queue: .main
-        ) { [weak self] note in
-            let raw = note.userInfo?[AVCaptureSessionInterruptionReasonKey] as? Int
-            MainActor.assumeIsolated {
-                let reason = raw.flatMap(AVCaptureSession.InterruptionReason.init(rawValue:))
-                Self.log.warning("capture interrupted, reason \(raw ?? -1)")
-                self?.interruptionMessage = Self.message(for: reason)
-            }
-        })
-
-        observers.append(center.addObserver(
-            forName: AVCaptureSession.interruptionEndedNotification, object: session, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.interruptionMessage = nil }
-        })
-
-        observers.append(center.addObserver(
-            forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: .main
-        ) { _ in
-            Self.log.warning("thermal state changed to \(ProcessInfo.processInfo.thermalState.rawValue) (0 nominal … 3 critical)")
-        })
-
-        // If the capture pipeline fails (e.g. media services were reset), start it again.
-        observers.append(center.addObserver(
-            forName: AVCaptureSession.runtimeErrorNotification, object: session, queue: .main
-        ) { [weak self] note in
-            let description = (note.userInfo?[AVCaptureSessionErrorKey] as? NSError)?.localizedDescription ?? "unknown"
-            MainActor.assumeIsolated {
-                Self.log.error("capture runtime error: \(description)")
-                guard let self else { return }
-                self.sessionQueue.async {
-                    if let session = self.captureSession, !session.isRunning { session.startRunning() }
-                }
-            }
-        })
-    }
-
-    private func removeObservers() {
-        observers.forEach(NotificationCenter.default.removeObserver)
-        observers.removeAll()
-    }
-
-    private static func message(for reason: AVCaptureSession.InterruptionReason?) -> String {
-        switch reason {
-        case .videoDeviceNotAvailableInBackground:               return "App 在背景時相機會暫停"
-        case .videoDeviceInUseByAnotherClient:                   return "相機正被其他 App 使用"
-        case .videoDeviceNotAvailableWithMultipleForegroundApps: return "分割畫面時無法使用相機"
-        case .videoDeviceNotAvailableDueToSystemPressure:        return "手機過熱或負載過高，相機已暫停"
-        default:                                                 return "相機暫時無法使用"
-        }
-    }
-
-    nonisolated private static func avOrientation(for o: UIDeviceOrientation) -> AVCaptureVideoOrientation {
-        switch o {
-        case .landscapeLeft:      return .landscapeRight
-        case .landscapeRight:     return .landscapeLeft
-        case .portraitUpsideDown: return .portraitUpsideDown
-        default:                  return .portrait
-        }
-    }
-}
-
-// MARK: - AVCaptureVideoDataOutputSampleBufferDelegate
-
-extension CameraManager: AVCaptureVideoDataOutputSampleBufferDelegate {
-    nonisolated func captureOutput(
-        _ output: AVCaptureOutput,
-        didOutput sampleBuffer: CMSampleBuffer,
-        from connection: AVCaptureConnection
-    ) {
-        process(sampleBuffer)
-    }
-
-    /// The system discarded a frame before we saw it — usually because the previous
-    /// one was still being processed (phone too hot or too busy).
-    nonisolated func captureOutput(
-        _ output: AVCaptureOutput,
-        didDrop sampleBuffer: CMSampleBuffer,
-        from connection: AVCaptureConnection
-    ) {
-        let reason = CMGetAttachment(
-            sampleBuffer,
-            key: kCMSampleBufferAttachmentKey_DroppedFrameReason,
-            attachmentModeOut: nil
-        ) as? String
-        noteDroppedFrame(reason: reason)
-    }
-
-    /// Counts a frame the system discarded. Separate from the delegate method so
-    /// tests can call it without a real camera.
-    nonisolated func noteDroppedFrame(reason: String?) {
-        frames.noteDroppedFrame(reason: reason)
-    }
-
-    /// Handles one camera frame: stores it in the rolling buffer and refreshes the
-    /// live and delayed pictures. Separate from the delegate method so tests can
-    /// feed frames without a real camera.
-    nonisolated func process(_ sampleBuffer: CMSampleBuffer) {
-        frames.process(sampleBuffer)
     }
 }

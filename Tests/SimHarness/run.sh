@@ -14,13 +14,21 @@
 HERE="${0:A:h}"
 SRC="${HERE:h:h}/ReplayCam"
 OUT="${OUT_DIR:-$(mktemp -d)}"
-APP_FILES=(CameraManager.swift SkeletonVideoExporter.swift PoseDetector.swift VideoAnalyzer.swift
+# App sources compiled into the tests. Listed by file name only and looked up
+# anywhere under ReplayCam/, so moving a file to another folder needs no change here.
+APP_NAMES=(CameraManager.swift SkeletonVideoExporter.swift PoseDetector.swift VideoAnalyzer.swift
            VideoExporter.swift ExportTimeline.swift CaptureFormatPicker.swift TimestampedFrame.swift
            FrameBuffer.swift UIImage+Video.swift ClipStore.swift)
+APP_FILES=()
+for name in $APP_NAMES; do
+  found=$(find "$SRC" -name "$name" -type f | head -1)
+  if [ -z "$found" ]; then echo "‼️ 找不到原始檔 $name"; exit 2; fi
+  APP_FILES+=("$found")
+done
 
 rm -f "$OUT/harness_bin"
 xcrun -sdk iphonesimulator swiftc -target arm64-apple-ios17.6-simulator -swift-version 5 -Onone \
-  -parse-as-library "${APP_FILES[@]/#/$SRC/}" "$HERE"/*.swift -o "$OUT/harness_bin" 2> "$OUT/compile.log"
+  -parse-as-library "${APP_FILES[@]}" "$HERE"/*.swift -o "$OUT/harness_bin" 2> "$OUT/compile.log"
 if [ ! -x "$OUT/harness_bin" ]; then
   echo "‼️ 編譯失敗"; grep "error:" "$OUT/compile.log" | sort -u | head -20; exit 2
 fi

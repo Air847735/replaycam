@@ -28,61 +28,18 @@ struct HomeView: View {
 
     private var portraitLayout: some View {
         VStack(alignment: .leading, spacing: 14) {
-            // Title
-            Text("ReplayCam")
-                .font(.system(size: 28, weight: .bold, design: .rounded))
-                .foregroundColor(.white)
+            title(size: 28)
                 .padding(.top, 8)
 
-            // 延遲錄影
-            Button { showCamera = true } label: {
-                mainCard(
-                    icon: "camera.fill",
-                    title: "延遲錄影",
-                    subtitle: "設定延遲秒數，即時觀看動作回放",
-                    gradient: Theme.captureGradient
-                )
-            }
-            .buttonStyle(.plain)
+            captureCard(.large)
+            poseCard(.large)
 
-            // 骨架分析 — same size
-            NavigationLink(destination: PoseAnalysisView()) {
-                mainCard(
-                    icon: "figure.run",
-                    title: "骨架分析",
-                    subtitle: "選取影片，分析關節角度與動作數據",
-                    gradient: Theme.poseGradient
-                )
-            }
-            .buttonStyle(.plain)
-
-            // 日期記錄 + 設定
-            HStack(spacing: 14) {
-                NavigationLink(destination: DateLibraryView()) {
-                    tinyCard(
-                        icon: "calendar",
-                        title: "日期記錄",
-                        subtitle: store.clips.isEmpty ? "尚無片段" : "\(store.clips.count) 個片段"
-                    )
-                }.buttonStyle(.plain)
-
-                NavigationLink(destination: SettingsView()) {
-                    tinyCard(icon: "gearshape.fill", title: "設定", subtitle: "延遲與偏好")
-                }.buttonStyle(.plain)
-            }
-            .frame(height: 100)
+            secondaryCards(spacing: 14)
+                .frame(height: 100)
 
             Spacer(minLength: 0)
 
-            // Logo
-            Image("tiss_logo")
-                .resizable()
-                .scaledToFit()
-                .frame(height: 44)
-                .padding(.horizontal, 20)
-                .padding(.vertical, 12)
-                .frame(maxWidth: .infinity)
-                .background(Color.white.opacity(0.94), in: RoundedRectangle(cornerRadius: 16))
+            logo(height: 44, horizontal: 20, vertical: 12, cornerRadius: 16, fillsWidth: true)
                 .padding(.bottom, 4)
         }
         .padding(.horizontal, 20)
@@ -93,62 +50,23 @@ struct HomeView: View {
 
     private var landscapeLayout: some View {
         VStack(spacing: 12) {
-            // Title row
             HStack {
-                Text("ReplayCam")
-                    .font(.system(size: 22, weight: .bold, design: .rounded))
-                    .foregroundColor(.white)
+                title(size: 22)
                 Spacer()
-                Image("tiss_logo")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(height: 26)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(Color.white.opacity(0.94), in: RoundedRectangle(cornerRadius: 9))
+                logo(height: 26, horizontal: 12, vertical: 6, cornerRadius: 9, fillsWidth: false)
             }
 
-            // Cards: camera left, pose+row right — both fill remaining height
+            // Capture on the left at full height; pose above library + settings on the right.
             HStack(spacing: 12) {
-                // Left: camera fills full height
-                Button { showCamera = true } label: {
-                    landscapeMainCard(
-                        icon: "camera.fill",
-                        title: "延遲錄影",
-                        subtitle: "設定延遲秒數，即時觀看動作回放",
-                        gradient: Theme.captureGradient
-                    )
-                }
-                .buttonStyle(.plain)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                captureCard(.fluid)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                // Right: pose (top, bigger) + library | settings (bottom row)
                 VStack(spacing: 12) {
-                    NavigationLink(destination: PoseAnalysisView()) {
-                        landscapeMainCard(
-                            icon: "figure.run",
-                            title: "骨架分析",
-                            subtitle: "分析關節角度與動作數據",
-                            gradient: Theme.poseGradient
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    poseCard(.fluid)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                    HStack(spacing: 12) {
-                        NavigationLink(destination: DateLibraryView()) {
-                            tinyCard(
-                                icon: "calendar",
-                                title: "日期記錄",
-                                subtitle: store.clips.isEmpty ? "尚無片段" : "\(store.clips.count) 個片段"
-                            )
-                        }.buttonStyle(.plain)
-
-                        NavigationLink(destination: SettingsView()) {
-                            tinyCard(icon: "gearshape.fill", title: "設定", subtitle: "延遲與偏好")
-                        }.buttonStyle(.plain)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    secondaryCards(spacing: 12)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -159,113 +77,62 @@ struct HomeView: View {
         .safeAreaPadding(.all)
     }
 
-    // MARK: - Card components
+    // MARK: - Pieces shared by both layouts
 
-    /// Fluid card for landscape — fills its container height
-    private func landscapeMainCard(icon: String, title: String, subtitle: String,
-                                   gradient: LinearGradient) -> some View {
-        ZStack(alignment: .bottomLeading) {
-            Image("tiss_pattern")
-                .resizable(resizingMode: .tile)
-                .opacity(Theme.cardPatternOpacity)
-                .clipShape(RoundedRectangle(cornerRadius: 18))
-
-            VStack(alignment: .leading, spacing: 0) {
-                Image(systemName: icon)
-                    .font(.system(size: 22))
-                    .foregroundColor(.white)
-                Spacer()
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(title)
-                        .font(.headline.bold())
-                        .foregroundColor(.white)
-                    Text(subtitle)
-                        .font(.caption)
-                        .foregroundColor(.white.opacity(0.75))
-                }
-            }
-            .padding(16)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(gradient, in: RoundedRectangle(cornerRadius: 18))
+    private func title(size: CGFloat) -> some View {
+        Text("ReplayCam")
+            .font(.system(size: size, weight: .bold, design: .rounded))
+            .foregroundColor(.white)
     }
 
-    /// Large card with tiss_pattern overlay, icon top-left, text bottom-left
-    private func mainCard(icon: String, title: String, subtitle: String,
-                          gradient: LinearGradient) -> some View {
-        ZStack(alignment: .bottomLeading) {
-            Image("tiss_pattern")
-                .resizable(resizingMode: .tile)
-                .opacity(Theme.cardPatternOpacity)
-                .clipShape(RoundedRectangle(cornerRadius: 22))
-
-            VStack(alignment: .leading, spacing: 0) {
-                Image(systemName: icon)
-                    .font(.system(size: 28))
-                    .foregroundColor(.white)
-                Spacer()
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(title)
-                        .font(.title2.bold())
-                        .foregroundColor(.white)
-                    Text(subtitle)
-                        .font(.caption)
-                        .foregroundColor(.white.opacity(0.75))
-                }
-            }
-            .padding(22)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .frame(maxWidth: .infinity)
-        .frame(height: 180)
-        .background(gradient, in: RoundedRectangle(cornerRadius: 22))
+    private func logo(height: CGFloat, horizontal: CGFloat, vertical: CGFloat,
+                      cornerRadius: CGFloat, fillsWidth: Bool) -> some View {
+        Image("tiss_logo")
+            .resizable()
+            .scaledToFit()
+            .frame(height: height)
+            .padding(.horizontal, horizontal)
+            .padding(.vertical, vertical)
+            .frame(maxWidth: fillsWidth ? .infinity : nil)
+            .background(Color.white.opacity(0.94), in: RoundedRectangle(cornerRadius: cornerRadius))
     }
 
-    /// Medium card — same icon-top / text-bottom style, no pattern
-    private func smallCard(icon: String, title: String, subtitle: String,
-                           gradient: LinearGradient) -> some View {
-        ZStack(alignment: .bottomLeading) {
-            VStack(alignment: .leading, spacing: 0) {
-                Image(systemName: icon)
-                    .font(.system(size: 22))
-                    .foregroundColor(.white)
-                Spacer()
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(title)
-                        .font(.headline)
-                        .foregroundColor(.white)
-                    Text(subtitle)
-                        .font(.caption)
-                        .foregroundColor(.white.opacity(0.7))
-                }
-            }
-            .padding(18)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+    /// 延遲錄影: opens the capture screen.
+    private func captureCard(_ size: FeatureCard.Size) -> some View {
+        Button { showCamera = true } label: {
+            FeatureCard(icon: "camera.fill",
+                        title: "延遲錄影",
+                        subtitle: "設定延遲秒數，即時觀看動作回放",
+                        gradient: Theme.captureGradient,
+                        size: size)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(gradient, in: RoundedRectangle(cornerRadius: 18))
+        .buttonStyle(.plain)
     }
 
-    /// Small plain card — icon top, text bottom, glass style
-    private func tinyCard(icon: String, title: String, subtitle: String) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Image(systemName: icon)
-                .font(.system(size: 20))
-                .foregroundColor(.white.opacity(0.85))
-            Spacer()
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.subheadline.bold())
-                    .foregroundColor(.white)
-                Text(subtitle)
-                    .font(.caption)
-                    .foregroundColor(.white.opacity(0.55))
-            }
+    /// 骨架分析: opens the clip picker for pose analysis.
+    private func poseCard(_ size: FeatureCard.Size) -> some View {
+        NavigationLink(destination: PoseAnalysisView()) {
+            FeatureCard(icon: "figure.run",
+                        title: "骨架分析",
+                        subtitle: size == .large ? "選取影片，分析關節角度與動作數據" : "分析關節角度與動作數據",
+                        gradient: Theme.poseGradient,
+                        size: size)
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .background(Theme.glassFill, in: RoundedRectangle(cornerRadius: 18))
-        .overlay(RoundedRectangle(cornerRadius: 18).stroke(Theme.glassStroke, lineWidth: 1))
+        .buttonStyle(.plain)
+    }
+
+    /// 日期記錄 and 設定, side by side.
+    private func secondaryCards(spacing: CGFloat) -> some View {
+        HStack(spacing: spacing) {
+            NavigationLink(destination: DateLibraryView()) {
+                GlassCard(icon: "calendar",
+                          title: "日期記錄",
+                          subtitle: store.clips.isEmpty ? "尚無片段" : "\(store.clips.count) 個片段")
+            }.buttonStyle(.plain)
+
+            NavigationLink(destination: SettingsView()) {
+                GlassCard(icon: "gearshape.fill", title: "設定", subtitle: "延遲與偏好")
+            }.buttonStyle(.plain)
+        }
     }
 }

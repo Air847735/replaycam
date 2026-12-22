@@ -47,10 +47,20 @@ enum Theme {
 
     static let glassFill   = Color.white.opacity(0.08)
     static let glassStroke = Color.white.opacity(0.12)
+    static let glassCornerRadius: CGFloat = 18
 
     // MARK: - List rows on the brand background
 
     static let rowFill       = Color.white.opacity(0.08)
     static let rowFillSubtle = Color.white.opacity(0.05)
     static let rowSeparator  = Color.white.opacity(0.15)
+}
+
+extension View {
+    /// The translucent "glass" surface: faint white fill with a hairline border.
+    func glassSurface(cornerRadius: CGFloat = Theme.glassCornerRadius) -> some View {
+        self
+            .background(Theme.glassFill, in: RoundedRectangle(cornerRadius: cornerRadius))
+            .overlay(RoundedRectangle(cornerRadius: cornerRadius).stroke(Theme.glassStroke, lineWidth: 1))
+    }
 }

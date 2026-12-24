@@ -201,6 +201,15 @@ func testClipPlayer() async {
     early.play()
     await wait(upTo: 3) { early.position > 0.1 }
     check(early.isPlaying && early.position > 0.1, "影片還沒讀好就要播：讀好後馬上播，不會漏掉")
+    func routeChanged(_ reason: AVAudioSession.RouteChangeReason) async {
+        NotificationCenter.default.post(name: AVAudioSession.routeChangeNotification, object: nil,
+                                        userInfo: [AVAudioSessionRouteChangeReasonKey: reason.rawValue])
+        try? await Task.sleep(for: .milliseconds(50))
+    }
+    await routeChanged(.newDeviceAvailable)
+    let goesOn = early.isPlaying
+    await routeChanged(.oldDeviceUnavailable)
+    check(goesOn && !early.isPlaying && early.player.rate == 0, "接上耳機照常播；拔掉耳機就停住，按鈕也變回「播放」")
     early.stop()
 
     // ── 29.97 pictures per second: the times cannot be written exactly ──

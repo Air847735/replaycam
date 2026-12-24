@@ -38,7 +38,7 @@ final class ClipPlayer: RangePlayback {
     private var playsWhenLoaded = false
     private var loading: Task<Void, Never>?
     private var timeObserver: Any?
-    private var endObserver: NSObjectProtocol?
+    private var observers: [NSObjectProtocol] = []
 
     // One search in the file at a time, always ending with the moment asked for last.
     private var isSeeking = false
@@ -58,14 +58,23 @@ final class ClipPlayer: RangePlayback {
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 60), queue: .main) { [weak self] time in
             MainActor.assumeIsolated { self?.playerReached(time.seconds) }
         }
-        endObserver = NotificationCenter.default.addObserver(
+        observers.append(NotificationCenter.default.addObserver(
             forName: AVPlayerItem.didPlayToEndTimeNotification, object: nil, queue: .main
         ) { [weak self] note in
             let item = note.object as? AVPlayerItem
             MainActor.assumeIsolated {
                 if let self, item === self.player.currentItem { self.cameToEnd() }
             }
-        }
+        })
+        // Headphones unplugged: iOS stops a video with sound by itself, so that it does not
+        // go on out loud. The play button has to know.
+        observers.append(NotificationCenter.default.addObserver(
+            forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            let reason = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
+            guard reason == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue else { return }
+            MainActor.assumeIsolated { self?.pause() }
+        })
         loading = Task { [weak self] in await self?.load() }
     }
 
@@ -73,9 +82,9 @@ final class ClipPlayer: RangePlayback {
         loading?.cancel()
         pause()
         if let timeObserver { player.removeTimeObserver(timeObserver) }
-        if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
+        observers.forEach(NotificationCenter.default.removeObserver)
         timeObserver = nil
-        endObserver = nil
+        observers = []
     }
 
     private func load() async {

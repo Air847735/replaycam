@@ -205,10 +205,6 @@ final class ClipStore: ObservableObject {
         clips.filter { clipFolderMap[$0.id] == folder.id }
     }
 
-    var unassignedClips: [SavedClip] {
-        clips.filter { clipFolderMap[$0.id] == nil }
-    }
-
     // MARK: - Private persistence
 
     /// How much room the files in a folder take.

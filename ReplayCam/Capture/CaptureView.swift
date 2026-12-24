@@ -17,6 +17,8 @@ struct CaptureView: View {
     @State private var delay: Double = AppSettings.defaultDelay
     @State private var isMirrored = false
     @State private var controlsVisible = true
+    /// When the replay was last opened or closed (see `isSettled`).
+    @State private var modeChangedAt = Date.distantPast
     /// Where the user left the live window, and how large.
     @State private var livePlace = LivePreviewWindow.Place()
     @Environment(\.dismiss) private var dismiss
@@ -35,6 +37,7 @@ struct CaptureView: View {
         .keepsScreenOn(while: true)
         .onChange(of: delay) { _, new in camera.setDelay(new) }
         .onChange(of: camera.currentPosition) { _, _ in isMirrored = false }
+        .onChange(of: camera.replay == nil) { _, _ in modeChangedAt = .now }
         .onChange(of: camera.activeFPS) { _, _ in
             // The buffer is shorter at high frame rates; keep the delay inside it.
             delay = min(delay, delayLimits.upperBound)
@@ -184,7 +187,7 @@ struct CaptureView: View {
     private var backButton: some View {
         RoundIconButton(icon: camera.replay == nil ? "chevron.left" : "xmark",
                         label: camera.replay == nil ? "返回" : "回到延遲畫面") {
-            if camera.replay == nil { dismiss() } else { closeReplay() }
+            if camera.replay != nil { closeReplay() } else if isSettled { dismiss() }
         }
     }
 
@@ -225,12 +228,19 @@ struct CaptureView: View {
     }
 
     private func openReplay() {
+        guard isSettled else { return }
         withAnimation(Theme.modeChange) { camera.startReplay() }
     }
 
     private func closeReplay() {
+        guard isSettled else { return }
         withAnimation(Theme.modeChange) { camera.endReplay() }
     }
+
+    /// False for a moment after the replay was opened or closed. Another button lies under
+    /// the finger then. The second tap of a double tap on ✕ would hit 返回, and leaving the
+    /// page throws away everything collected so far.
+    private var isSettled: Bool { Date.now.timeIntervalSince(modeChangedAt) > 0.5 }
 
     // MARK: - Rules (see CaptureScreenMath)
 

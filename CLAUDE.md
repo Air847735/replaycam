@@ -66,6 +66,7 @@ docs/ReplayCam_重構Prompt.md     # 重構與新功能的規格（資料、步�
 | | `ReadyFootage` | 邊分析邊播放的規則：分析到哪裡了、什麼時候可以開始播（純函式） |
 | | `ClipTrimmer` / `ClipMetadata` | 把選的一段另存成新片段／寫在影片 description 欄位裡的擷取紀錄 |
 | Settings | `SettingsView` / `AppSettings` | 設定頁／五個設定值的 key 與預設值（只在這裡定義一次；分析後顯示什麼的預設值在 `ReadingChoice.standard`） |
+| | `FeedbackPage` / `Feedback` | 「問題回饋」頁／寄出的郵件：收件信箱、主旨、內文、自動附上的裝置資料 `FeedbackFacts`（不含畫面） |
 | Shared | `Theme` / `PageStyle` / `RunnerFigure` | 顏色、字、圓角等設計常數／一般頁面的導覽列、卡片外框、中心標誌／程式畫的跑者（首頁與骨架分析卡片用）；手腳的畫法 `Path.addLimb` 和 `BodyFigure` 共用 |
 | | `VideoScreen` / `StageCorners` | 所有影片頁面的外框（全黑、安全區、隱藏控制列）+ 直向時影片與按鈕的位置 `TallStage`、`VideoLayer`／按鈕放在影片旁邊還是角落的規則（純函式） |
 | | `VideoControls` | 圓形按鈕、寬按鈕、播放鍵與一張一張看、速度切換、拖曳（`onDrag`） |
@@ -89,6 +90,7 @@ docs/ReplayCam_重構Prompt.md     # 重構與新功能的規格（資料、步�
 - **骨架分析**：8 個關節角度（左右的肘、膝、髖、肩）與 12 個部位的速度（再加左右的腕、踝）。邊分析邊播放：影片以正常速度從頭播，分析跑在前面，時間軸上還沒分析到的部分是暗的。可以點一個部位看大圖表、跳到數字最小或最大的那一刻、只看或只匯出選的一段
 - **選擇要看的角度和速度**：分析頁表格右上角的「選擇」，在一個人形上點部位，影片下方就只列選到的。那裡的選擇只管眼前這支影片；按「設為預設」、或到設定頁的「分析後顯示」改，以後每支影片都這樣顯示。沒選過的時候是八個角度
 - **匯入影片**：在骨架分析的選片頁，從相簿或檔案選一支影片（`.mov`、`.mp4`、`.m4v`，最長 60 秒），原樣複製進片段庫並直接開始分析；之後和錄製的片段一樣可以播放、標最愛、放資料夾、刪除
+- **問題回饋**：設定頁最下面。寫下發生什麼事，按「用郵件寄出」會打開使用者自己的郵件，內容都填好了，看過再自己寄。可以附上裝置資料（版本、機型、拍攝設定、片段的數量和占用空間、最近 3 支錄製片段的時間、幀率和張數）
 
 延遲錄影和骨架分析是分開的兩件事：拍攝時不做即時骨架分析（會拖慢幀率），骨架分析只對存下來的片段或匯入的影片做。
 
@@ -101,7 +103,7 @@ ReplayCamApp → RootView → HomeView
                               ├── LibraryView（片段庫）→ LibraryView（資料夾內頁，可再往下）
                               │     └── PlayerView、PoseAnalysisResultView（fullScreenCover）
                               ├── PoseAnalysisView（骨架分析選片；可匯入影片）→ PoseAnalysisResultView（fullScreenCover）
-                              └── SettingsView → UsualReadingsPage（分析後顯示的內容）
+                              └── SettingsView → UsualReadingsPage（分析後顯示的內容）、FeedbackPage（問題回饋）
 
 PlayerView → PoseAnalysisResultView（fullScreenCover）
 PoseAnalysisResultView → ReadingChooserSheet（選擇要看的角度和速度，sheet）
@@ -126,6 +128,7 @@ PoseAnalysisResultView → ReadingChooserSheet（選擇要看的角度和速度�
 - 會一直更新的狀態（播放位置、相機畫面）不要讓整頁去觀察，只給真正顯示它的小元件觀察。`Menu` 打開時，如果外層一直重建，點選會沒有反應。拍攝頁的兩個畫面因此各自是一個 `CameraPicture`；播放器與分析頁把 `ClipPlayer` 放在 `@State`，不是 `@StateObject`
 - `VideoScreen` 的邊距是直接問視窗（`WindowInsetsReader`），不是用 SwiftUI 給的：匯入影片之後，分析頁是在系統挑選器還在收起來的時候打開的，這時 SwiftUI 說安全區是 0，關閉鍵會壓在時鐘底下按不到。iPad 上還要避開小視窗左上角的三個視窗按鈕（iPadOS 26），一般的安全區不包含它們
 - `Slider` 的上下限改變時，刻度點不會重畫，要用 `.id(上下限)` 讓它重建
+- 要打字的頁面（問題回饋）不用 `List`，用一般的 `ScrollView`：手機橫放時鍵盤上方只剩兩三行，輸入框要跟著縮小，但 `List` 的一列打字時會變回舊的高度，寫的字就跑到鍵盤或標題列後面
 - 時間軸上的拖曳都用 `onDrag`，不要直接用 `DragGesture` 的 `onEnded`：來電或離開 App 時系統會把觸控收走，SwiftUI 不會呼叫 `onEnded`，畫面就一直停在「手指還按著」的樣子（回放停住不動）
 - 「沒有存成功」的提示由 `Saving` 開一個自己的視窗顯示，不掛在頁面的 `.alert` 上：存檔常常比頁面活得久，頁面關掉時會把提示一起帶走
 - 剛進出回放的 0.5 秒內，「返回」與「回放」沒有作用（`CaptureView.isSettled`）：在回放裡連點兩下 ✕，第二下會按到「返回」，離開拍攝頁就丟掉所有累積的畫面
@@ -214,7 +217,7 @@ PoseAnalysisResultView → ReadingChooserSheet（選擇要看的角度和速度�
 - `refresh()`、`delete(_:)`、`toggleFavorite(_:)` / `setFavorite(_:for:)`、`createFolder` / `renameFolder` / `deleteFolder`、`assignClips(_:to:)`、`add(_:nextTo:)`（另存的片段放進原片的資料夾）、`bytesUsed(in:)`
 - `moveIntoLibrary(_:directory:name:)`：把寫好的檔案一步搬進片段庫，名字被用掉時自己加 `_2`、`_3`。存檔、匯入、另存一段都走這裡
 
-**使用者資料要相容，不能改**：Bundle ID、`Documents/ReplayCamClips/`、UserDefaults 的 key（`favoriteClipIDs`、`clipFolders`、`clipFolderMap`、`defaultDelay`、`recordingFPS`、`defaultCamera`、`quickSaveSeconds`、`shownReadings`）。改了，使用者更新後片段和設定會不見。`shownReadings` 的內容是像 `angle.knee.left,speed.wrist.right` 的文字，來自 `Measure` 與 `JointPair` 的 raw value，所以這兩個型別的 case 不能改名（有測試）。
+**使用者資料要相容，不能改**：Bundle ID、`Documents/ReplayCamClips/`、UserDefaults 的 key（`favoriteClipIDs`、`clipFolders`、`clipFolderMap`、`defaultDelay`、`recordingFPS`、`defaultCamera`、`quickSaveSeconds`、`shownReadings`）。改了，使用者更新後片段和設定會不見。`shownReadings` 的內容是像 `angle.knee.left,speed.wrist.right` 的文字，來自 `Measure` 與 `JointPair` 的 raw value，所以這兩個型別的 case 不能改名（有測試）。（`feedbackDraft`、`feedbackTopic` 是問題回饋寫到一半的內容，寄出後就清掉，不在此限。）
 
 ### `LibraryView`：一頁三用
 
@@ -293,6 +296,15 @@ PoseAnalysisResultView → ReadingChooserSheet（選擇要看的角度和速度�
   - 色彩：重畫過的畫面一律是一般色彩。HDR（iPhone 相機預設錄的就是）或廣色域的影片，每一張都重畫，輸出是一般色彩。只有「一般色彩（標示 BT.709 或沒有標示）而且不需要轉正、縮放」的影片——也就是 App 自己錄的片段——才把沒有骨架的畫面原樣寫出去（`hasPlainColours`）。**不要讓 HDR 影片走原樣寫出的路**：兩種畫面混在同一支影片裡會忽亮忽暗
 - 左右分色（左藍、右橘、中間黃）只定義在 `Theme`，哪個點屬於哪一側在 `PoseModel`；畫面、角度表、匯出影片共用
 
+## 問題回饋（Settings）
+
+- 收件信箱只寫在 `Feedback.address` 一個地方。**目前是空的，還沒決定**：郵件一樣會打開，但沒有收件人，跑測試時也會印出一行提醒。要填的是**公用信箱，不要填個人的信箱**：每個裝了 App 的人都看得到，這個 GitHub 倉庫也是公開的；而且已經裝出去的版本會一直寄到那裡，收不回來
+- **App 自己不傳送任何東西**，所以加了這個功能之後，App 仍然不連網、也不需要伺服器。寄信的是使用者，寄出前看得到全部內容：手機的「郵件」有設定帳號時用系統的郵件頁（`MFMailComposeViewController`），沒有時用 `mailto:` 連結打開使用者選的郵件 App，再不行就用分享面板把文字傳出去
+- 自動附上的資料可以整個關掉，也可以在郵件裡刪掉。裡面沒有影片內容，也沒有片段和資料夾的名稱（有測試）。附了什麼，頁面上那段說明就要寫什麼，增減時兩邊一起改。補幀數來自 `ClipMetadata`，「錄出來的影片幀數不正常」這類問題就靠它判斷
+- `mailto:` 連結裡的文字是自己編碼的，只留英文字母和數字。**不要改用 `.urlQueryAllowed`**：`&` 會把內文從中間切斷，`+` 在有些郵件 App 裡會變成空白
+- 打開別的郵件 App 時，App 無從得知信到底寄了沒有，所以回來之後會問「郵件寄出了嗎？」。寫的內容會一直留著，確定寄出才清掉
+- 上架時，App Store 審查指南 1.5 要求 App 裡和支援網址上都要有容易聯絡到開發者的方式，可以用同一個信箱
+
 ## 第三方套件：MediaPipe
 
 骨架模型在 2026-12-22 由 Apple Vision 換成 MediaPipe。這是 App 唯一的第三方套件。
@@ -324,7 +336,7 @@ App target 的設定是「所有型別預設在主執行緒」（`SWIFT_DEFAULT_
 
 ## 測試
 
-模擬器沒有相機，`Tests/SimHarness/` 把 App 的原始碼與測試一起編譯，在模擬器內執行。目前 695 項檢查，分成六組同時跑（各有自己的資料夾，互不影響），編譯完大約半分鐘：
+模擬器沒有相機，`Tests/SimHarness/` 把 App 的原始碼與測試一起編譯，在模擬器內執行。目前 712 項檢查，分成六組同時跑（各有自己的資料夾，互不影響），編譯完大約半分鐘：
 
 ```bash
 xcrun simctl boot "iPhone 17 Pro"
@@ -336,6 +348,7 @@ Tests/SimHarness/run.sh        # 加 -v 顯示每一項
 - 回放與播放器：播放、速度、一張一張看（含 120fps、剛按下暫停時）、拉把手、循環、連續拖曳時不排隊、拔掉耳機、關掉之後不再播放、跟在分析後面播（等、開始、追上時停下來、接著播）；另存一段的長度、內容、日期、檔名、失敗時不留檔
 - 匯入：測試程式自己寫出測試影片再匯入——檔名與日期、超過長度、不是影片、同一秒匯入兩次、複製到一半時片段庫還看不到這支影片、複製失敗或片段庫寫不進去時不留檔、上次中斷留下的檔案會清掉、片段庫列得出 `.mov`
 - 骨架模型：對照表（純邏輯）；用真的模型邊分析邊播放（正常速度、只播一次、播到哪裡都有骨架）；實際執行 MediaPipe 模型，畫面裡的人是程式畫的人形（不是照片）— 關節位置、左右、3D 方向、角度、整支影片的分析、分析到一半取消、分析到一半離開 App、骨架影片；外來的影片（旋轉標記 90°／180°／270°、比上限大、比較小、HDR、像素不是正方形、外圍有不顯示的邊）。骨架影片的畫面是整張和「播放原片時看到的畫面」比對的（60×60 個點，只允許骨架本身那一點點不同），另外確認骨架中間露出的是那個人的上衣；光看關節白點在不在不算數，因為白點是照分析出來的位置畫的，底下的畫面歪了它也還在
+- 問題回饋：主旨與內文、郵件連結的編碼（`&`、`+`、`%`、中文、換行還原後一字不差）、裝置資料看得出哪一支掉了幀而且沒有檔名、收件信箱的格式（還沒填時印「略過」）
 - 不連網：哪些主機要擋（純邏輯）；實際執行 MediaPipe，確認它要送給 Google 的回報被攔下來、分析照常；三種連線（暫時性的、一般的、共用的）連到回報主機都馬上失敗；其他主機與讀檔案的請求不受影響
 - 系統事件：實際發出通知，確認事件與處理結果
 
@@ -358,6 +371,8 @@ xcrun simctl spawn booted log show --last 2m --style compact --predicate 'proces
 跟「離開 App」有關、只有真機測得到的（模擬器不會收走影片編碼器與解碼器）：分析、儲存、匯出骨架影片進行中鎖上手機再打開，應該接著做完；別的 App 正在用相機時打開拍攝頁；手指按著時間軸時來電；播放有聲音的影片時拔掉耳機。
 
 重新設計之後另外要在真機確認的：回放開著時的記憶體與溫度（特別是 120fps、開著超過半分鐘）、時間軸在 60／120fps 下會不會拖慢錄影、回放與拖把手順不順、震動回饋、把手機轉橫時各頁的版面與相機方向、設定頁列出的幀率（模擬器沒有相機，三種都會列出來）、iOS 17／18 上的外觀（模擬器只裝了 iOS 26.4，按鈕與選單的樣子會不同）、另存 HDR 或很長的影片其中一段、匯出骨架影片到相簿、分析的速度（邊分析邊播放是不是馬上開始、中途會不會停下來等，由它決定）、iPad 上的小視窗與分割畫面、「選擇」頁在 iOS 17／18 上的樣子與手感。
+
+問題回饋要在真機確認的：系統的郵件頁（模擬器沒有「郵件」，那一頁從來沒有真的打開過）——寄出後的「謝謝」、取消、寄出失敗的提示；沒有設定「郵件」帳號、預設郵件 App 是 Gmail 或 Outlook 時，主旨和內文有沒有完整帶過去（模擬器裡只用自己做的替代程式確認過）。
 
 匯入功能另外要在真機確認的：HDR 影片的顏色（App 裡播放的是 HDR，骨架影片是一般色彩，兩者亮度觀感本來就不同；模擬器裡只驗證過「同一支骨架影片每一張顏色一致」，用的是程式產生的 HDR 影片）、慢動作影片、只存在 iCloud 的影片（下載期間只看得到「匯入中…」，沒有進度）、4K 影片的分析時間、其他相機拍的影片（像素不是正方形、外圍有不顯示的邊的格式，只用程式產生的測試影片驗證過，沒有用真的攝影機檔案試過）、iOS 17／18 上的畫面與挑選器（模擬器只裝了 iOS 26.4）——特別是從相簿選完影片後，分析頁或「匯入失敗」提示是在挑選器還在收起來的時候跳出來的，在 iOS 26.4 上正常，舊版 iOS 要各試一次（選一支幾秒的影片、選一支超過 60 秒的影片）、App 在真機上錄的片段有沒有走「原樣寫出」那條路（取決於真機寫進片段的色彩標示；模擬器裡是沒有標示。就算不是，結果只是每一張都重畫，不會忽亮忽暗）。
 
@@ -390,3 +405,4 @@ xcrun simctl spawn booted log show --last 2m --style compact --predicate 'proces
 - 一般色彩的影片（包含 App 自己錄的），骨架影片裡重畫過的畫面比原片略亮（最多約 11／255）；沒辨識到人而原樣寫出的畫面則和原片相同，所以這兩種畫面之間有細微的亮度差
 - 匯入時沒有進度顯示，也不能取消（只存在 iCloud 的影片要先下載，可能很久）
 - 首頁寫的「看見 N 秒前的自己」是照設定的幀率算的。如果打開後那顆鏡頭做不到、自動降了幀率，延遲的上限會變長，實際的秒數可能比首頁寫的多（只有設定的延遲超過該幀率上限時才會遇到）
+- App 自己沒有隱私權清單（`PrivacyInfo.xcprivacy`）。App 用到 `UserDefaults`、檔案建立日期（`ClipStore`）和開機後經過的時間（`PoseAnalysis` 的 `systemUptime`），這三種都在 Apple 要求寫明使用理由的清單裡；[2024-05-01 起沒寫的 App 不能上架](https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api)，所以上架 App Store 之前要補

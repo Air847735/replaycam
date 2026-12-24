@@ -119,6 +119,20 @@ func testCaptureEvents() async {
     camera.handle(.interruptionEnded)
     check(camera.interruptionMessage == nil, "恢復後原因清掉")
 
+    // Another app had the camera when the page was opened: no frame ever arrived.
+    let waiting = CameraManager()
+    waiting.startMonitoring()
+    await settle(0.7)
+    let stalledEarly = waiting.isStalled
+    waiting.handle(.interrupted(reasonCode: 3))
+    await settle(0.6)
+    check(!stalledEarly && waiting.isStalled && waiting.interruptionMessage == "相機正被其他 App 使用",
+          "一打開相機就被別的 App 佔用：馬上顯示原因，不會一直停在倒數")
+    waiting.handle(.interruptionEnded)
+    await settle(0.6)
+    check(!waiting.isStalled, "對方用完之後，回到等第一張畫面")
+    waiting.stop()
+
     for _ in 0..<5 { autoreleasepool { camera.process(makeSampleBuffer(at: CaptureClock.now, width: 540, height: 960)) } }
     camera.handle(.memoryWarning)
     camera.handle(.orientationChanged(.landscapeLeft))
@@ -147,7 +161,7 @@ func testCaptureEvents() async {
     let processor = FrameProcessor()
     let controller = CaptureSessionController(frames: processor)
     for _ in 0..<3 { autoreleasepool { processor.process(makeSampleBuffer(at: CaptureClock.now, width: 540, height: 960)) } }
-    var outcome: Result<CaptureSessionController.Started, CaptureStartProblem>?
+    var outcome: Result<Int, CaptureStartProblem>?
     var completedOnMain = false
     controller.start(position: .back, requestedFPS: 120, orientation: .portrait) { result in
         outcome = result

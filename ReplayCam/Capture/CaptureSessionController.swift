@@ -19,13 +19,6 @@ nonisolated enum CaptureStartProblem: Error, Equatable {
 /// takes it down again. Everything that touches the session runs on one private
 /// queue, so calls may come from any thread and take effect in order.
 nonisolated final class CaptureSessionController: NSObject, @unchecked Sendable {
-    /// A camera that is up and running.
-    struct Started {
-        let session: AVCaptureSession
-        /// Frame rate actually in use (may be lower than the one asked for).
-        let fps: Int
-    }
-
     private static let log = Logger(subsystem: "com.tiss.ReplayCam", category: "camera")
 
     private let frames: FrameProcessor
@@ -40,18 +33,24 @@ nonisolated final class CaptureSessionController: NSObject, @unchecked Sendable 
     }
 
     /// Starts the camera at `position`, replacing the one that was running.
-    /// `completion` is called on the main thread with what was started, or why not.
+    /// `completion` is called on the main thread with the frame rate actually in use
+    /// (may be lower than the one asked for), or why the camera could not be started.
+    ///
+    /// `session` is a new, empty one. The caller makes it, to listen to it before it runs:
+    /// if another app has the camera, iOS says so while the session is being started and
+    /// never again.
     func start(
+        _ session: AVCaptureSession = AVCaptureSession(),
         position: AVCaptureDevice.Position,
         requestedFPS: Int,
         orientation: AVCaptureVideoOrientation,
-        completion: @escaping @MainActor (Result<Started, CaptureStartProblem>) -> Void
+        completion: @escaping @MainActor (Result<Int, CaptureStartProblem>) -> Void
     ) {
+        nonisolated(unsafe) let session = session   // from here on only touched on `queue`
         queue.async { [weak self] in
             guard let self else { return }
             self.teardown()   // no-op the first time; stops the old camera when switching
 
-            let session = AVCaptureSession()
             session.beginConfiguration()
             session.sessionPreset = .high
 
@@ -120,7 +119,7 @@ nonisolated final class CaptureSessionController: NSObject, @unchecked Sendable 
             self.session = session
             session.startRunning()
 
-            Task { @MainActor in completion(.success(Started(session: session, fps: fps))) }
+            Task { @MainActor in completion(.success(fps)) }
         }
     }
 

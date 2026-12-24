@@ -64,6 +64,8 @@ final class CameraManager: ObservableObject {
     /// System notifications while the camera is on.
     private let events = CaptureEventMonitor()
     private var bufferTimer: AnyCancellable?
+    /// When the camera began to run; nil while it does not. Frames are expected from then on.
+    private var startedAt: TimeInterval?
     /// Whether the orientation sensor is on for this screen. The system counts how often
     /// it is asked for and only switches it off when it was given back as often, so
     /// starting the camera a second time must not ask again.
@@ -200,6 +202,7 @@ final class CameraManager: ObservableObject {
     func stop() {
         endReplay()
         bufferTimer = nil
+        startedAt = nil
         events.stop()
         followsOrientation = false
         isRunning = false
@@ -210,8 +213,10 @@ final class CameraManager: ObservableObject {
         session.stop()
     }
 
-    /// Publishes buffer status twice a second and notices when frames stop arriving.
+    /// Publishes buffer status twice a second and notices when frames stop arriving, or
+    /// do not even begin to.
     func startMonitoring() {
+        startedAt = CaptureClock.now
         bufferTimer = Timer.publish(every: 0.5, on: .main, in: .common)
             .autoconnect()
             .sink { [weak self] _ in self?.refreshStatus() }
@@ -270,7 +275,10 @@ final class CameraManager: ObservableObject {
         bufferDuration   = frames.buffer.duration
         filmstrip.footageStart = frames.buffer.oldestTimestamp
 
-        let stalled = FrameTiming.isStalled(lastArrival: frames.lastArrival, now: CaptureClock.now)
+        let lastArrival = frames.lastArrival
+        // If iOS has said that the camera is paused, there is no need to wait for a first frame.
+        let stalled = FrameTiming.isStalled(lastArrival: lastArrival, startedAt: startedAt, now: CaptureClock.now)
+            || (startedAt != nil && lastArrival == 0 && interruptionMessage != nil)
         if stalled {
             // Never leave a frozen picture on screen looking like live video.
             if delayedPicture.image != nil { delayedPicture.image = nil }
@@ -285,9 +293,14 @@ final class CameraManager: ObservableObject {
 
     private func setupCamera() {
         followsOrientation = true
+        startedAt = nil
+        interruptionMessage = nil
         let requested = Int(targetFPS)
 
+        let newSession = AVCaptureSession()
+        events.start(for: newSession) { [weak self] event in self?.handle(event) }
         session.start(
+            newSession,
             position: cameraPosition,
             requestedFPS: requested,
             orientation: CaptureSessionController.videoOrientation(for: UIDevice.current.orientation)
@@ -296,12 +309,11 @@ final class CameraManager: ObservableObject {
             switch result {
             case .failure(let problem):
                 self.errorMessage = problem.message
-            case .success(let started):
+            case .success(let fps):
                 self.errorMessage = ""
                 self.isRunning = true
-                self.activeFPS = started.fps
-                self.fpsNotice = CaptureMessages.fpsNotice(requested: requested, actual: started.fps)
-                self.events.start(for: started.session) { [weak self] event in self?.handle(event) }
+                self.activeFPS = fps
+                self.fpsNotice = CaptureMessages.fpsNotice(requested: requested, actual: fps)
                 self.startMonitoring()
             }
         }

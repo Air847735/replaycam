@@ -54,10 +54,12 @@ func testFrameTiming() {
           "相機比畫面慢時每張都更新，間隔不會變成 0")
 
     // ── "Camera paused" ──
-    check(!T.isStalled(lastArrival: 0, now: 500), "相機還沒送出任何畫面時不算暫停")
-    check(!T.isStalled(lastArrival: 499.5, now: 500) && !T.isStalled(lastArrival: 499.0, now: 500),
+    check(!T.isStalled(lastArrival: 0, startedAt: nil, now: 500), "相機沒有開時不算暫停")
+    check(!T.isStalled(lastArrival: 0, startedAt: 497.5, now: 500) && T.isStalled(lastArrival: 0, startedAt: 496.9, now: 500),
+          "剛打開相機，先等第一張畫面；3 秒還沒有就算暫停（不會一直停在倒數）")
+    check(!T.isStalled(lastArrival: 499.5, startedAt: 400, now: 500) && !T.isStalled(lastArrival: 499.0, startedAt: 400, now: 500),
           "1 秒內有畫面進來不算暫停")
-    check(T.isStalled(lastArrival: 498.9, now: 500), "超過 1 秒沒有畫面進來算暫停")
+    check(T.isStalled(lastArrival: 498.9, startedAt: 400, now: 500), "超過 1 秒沒有畫面進來算暫停")
 }
 
 /// Collects what a `FrameProcessor` sends to the screen.

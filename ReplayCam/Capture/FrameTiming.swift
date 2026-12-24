@@ -5,6 +5,9 @@ import Foundation
 nonisolated enum FrameTiming {
     /// A pause between frames longer than this counts as an interruption.
     static let gapLimit: TimeInterval = 1.0
+    /// The first frame normally comes well within a second of starting the camera. After
+    /// this long it is not coming: another app has the camera, for example.
+    static let startLimit: TimeInterval = 3.0
     /// A capture time further than this from "now" is not believed.
     static let plausibleWindow: TimeInterval = 1.0
     /// Added to a timestamp that would otherwise not be later than the previous one.
@@ -39,10 +42,13 @@ nonisolated enum FrameTiming {
         max(1, captureFPS / displayFPS)
     }
 
-    /// True when frames have been arriving but none has for longer than `gapLimit`.
-    /// `lastArrival` is 0 while the camera has not delivered anything yet.
-    static func isStalled(lastArrival: TimeInterval, now: TimeInterval) -> Bool {
-        lastArrival > 0 && now - lastArrival > gapLimit
+    /// True when no frames are arriving although the camera is on: none for longer than
+    /// `gapLimit` — or not a single one, `startLimit` after it was started.
+    /// `lastArrival` is 0 until there is a first one; `startedAt` is nil while the camera is off.
+    static func isStalled(lastArrival: TimeInterval, startedAt: TimeInterval?, now: TimeInterval) -> Bool {
+        if lastArrival > 0 { return now - lastArrival > gapLimit }
+        guard let startedAt else { return false }
+        return now - startedAt > startLimit
     }
 }
 

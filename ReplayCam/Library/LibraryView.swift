@@ -25,7 +25,8 @@ struct LibraryView: View {
     @State private var filter: ClipScope = .all
     @State private var totals = DayTotals()
     @State private var isImporting = false
-    /// The clips ticked so far; nil while not selecting.
+    /// The clips ticked so far; nil while not selecting. Some may not be on the page: they
+    /// were ticked before another filter was chosen, and count again when it is chosen back.
     @State private var selection: Set<String>?
     /// Columns more or fewer than usual, set by pinching.
     @State private var columnOffset = 0
@@ -45,6 +46,7 @@ struct LibraryView: View {
         // What is shown is worked out once per update.
         let shown = ClipGrouping.clips(store.clips, in: scope, folderMap: store.clipFolderMap, favoriteIDs: store.favoriteIDs)
         let days = ClipGrouping.dateGroups(from: shown)
+        let ticked = shown.filter { selection?.contains($0.id) == true }
 
         GeometryReader { geo in
             ScrollView {
@@ -77,8 +79,7 @@ struct LibraryView: View {
         }
         .background(Theme.page.ignoresSafeArea())
         .safeAreaInset(edge: .bottom) {
-            if let selection {
-                let ticked = shown.filter { selection.contains($0.id) }
+            if selection != nil {
                 SelectionBar(clips: ticked,
                              areAllFavourites: !ticked.isEmpty && ticked.allSatisfy(store.isFavorite),
                              onShare: { clipsToShare = ClipSelection(ticked) },
@@ -89,11 +90,11 @@ struct LibraryView: View {
             }
         }
         .overlay { if isImporting { ImportingOverlay() } }
-        .navigationTitle(pageTitle)
+        .navigationTitle(pageTitle(ticked: ticked.count))
         .pageNavigationBar()
         // Nothing else can be done while a video is being imported — going back included.
         .navigationBarBackButtonHidden(isImporting || selection != nil)
-        .toolbar { toolbar(shown: shown) }
+        .toolbar { toolbar(shown: shown, ticked: ticked) }
         .modifier(ClipDialogs(toShare: $clipsToShare, toMove: $clipsToMove, toDelete: $clipsToDelete) { selection = nil })
         .modifier(FolderDialogs(edit: $folderEdit) { deleted in
             if deleted.id == folder?.id { dismiss() }
@@ -113,8 +114,8 @@ struct LibraryView: View {
 
     private var scope: ClipScope { folder.map { .folder($0.id) } ?? filter }
 
-    private var pageTitle: String {
-        if let selection { return selection.isEmpty ? "選取片段" : "已選取 \(selection.count) 個" }
+    private func pageTitle(ticked: Int) -> String {
+        if selection != nil { return ticked == 0 ? "選取片段" : "已選取 \(ticked) 個" }
         guard let folder else { return title }
         // Renaming it changes the title at once.
         return store.folders.first { $0.id == folder.id }?.name ?? folder.name
@@ -242,11 +243,13 @@ struct LibraryView: View {
 
     // MARK: - Toolbar
 
-    @ToolbarContentBuilder private func toolbar(shown: [SavedClip]) -> some ToolbarContent {
+    @ToolbarContentBuilder private func toolbar(shown: [SavedClip], ticked: [SavedClip]) -> some ToolbarContent {
         if let selection {
             ToolbarItem(placement: .topBarLeading) {
-                let hasAll = !shown.isEmpty && selection.count == shown.count
-                Button(hasAll ? "取消全選" : "全選") { self.selection = hasAll ? [] : Set(shown.map(\.id)) }
+                let hasAll = !shown.isEmpty && ticked.count == shown.count
+                Button(hasAll ? "取消全選" : "全選") {
+                    self.selection = hasAll ? selection.subtracting(shown.map(\.id)) : selection.union(shown.map(\.id))
+                }
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button("完成") { withAnimation(.snappy(duration: 0.25)) { self.selection = nil } }.fontWeight(.semibold)

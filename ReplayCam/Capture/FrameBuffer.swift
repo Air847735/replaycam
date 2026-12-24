@@ -6,20 +6,25 @@ nonisolated final class FrameBuffer: @unchecked Sendable {
 
     private var frames: [TimestampedFrame] = []
     private let lock = NSLock()
-    private(set) var maxDuration: TimeInterval = 35.0
+    private var keepSeconds: TimeInterval = 35.0
     private var earlyPurgeThreshold: Int = 1200
     private var appendCount = 0
 
     /// Set how much history to keep, for the frame rate actually being captured.
     func configure(maxDuration: TimeInterval, fps: Int) {
         lock.withLock {
-            self.maxDuration = maxDuration
+            keepSeconds = maxDuration
             // Safety net in case the time-based purge ever falls behind.
             self.earlyPurgeThreshold = Int(maxDuration * Double(fps)) + fps * 4
         }
     }
 
     // MARK: - Public read-only properties
+
+    /// How many seconds of history are kept.
+    var maxDuration: TimeInterval {
+        lock.withLock { keepSeconds }
+    }
 
     var count: Int {
         lock.withLock { frames.count }
@@ -32,6 +37,11 @@ nonisolated final class FrameBuffer: @unchecked Sendable {
         }
     }
 
+    /// Capture time of the oldest frame; nil while the buffer is empty.
+    var oldestTimestamp: TimeInterval? {
+        lock.withLock { frames.first?.timestamp }
+    }
+
     // MARK: - Append + purge
 
     func append(_ frame: TimestampedFrame) {
@@ -41,7 +51,7 @@ nonisolated final class FrameBuffer: @unchecked Sendable {
 
             // Purge once per second (~30 frames) or when the array is very large.
             if appendCount % 30 == 0 || frames.count > earlyPurgeThreshold {
-                purgeOldFrames(before: frame.timestamp - maxDuration)
+                purgeOldFrames(before: frame.timestamp - keepSeconds)
             }
         }
     }
@@ -97,11 +107,11 @@ nonisolated final class FrameBuffer: @unchecked Sendable {
 
     // MARK: - Memory pressure
 
-    /// Trim the buffer to the most recent `keepSeconds` seconds.
+    /// Trim the buffer to the most recent `seconds` seconds.
     /// Call this when the system reports low memory.
-    func trimToLastSeconds(_ keepSeconds: TimeInterval) {
+    func trimToLastSeconds(_ seconds: TimeInterval) {
         lock.withLock {
-            let cutoff = CaptureClock.now - keepSeconds
+            let cutoff = CaptureClock.now - seconds
             purgeOldFrames(before: cutoff)
         }
     }

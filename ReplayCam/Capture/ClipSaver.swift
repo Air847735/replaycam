@@ -12,7 +12,7 @@ nonisolated enum ClipSaver {
     static func writeClip(frames: [TimestampedFrame], fps: Int32, intrinsics: Data?) async throws -> URL {
         let tempURL = try await VideoExporter.export(frames: frames, fps: fps, intrinsics: intrinsics)
         do {
-            return try VideoExporter.moveToClipsDirectory(from: tempURL)
+            return try ClipStore.moveIntoLibrary(tempURL, name: tempURL.deletingPathExtension().lastPathComponent)
         } catch {
             try? FileManager.default.removeItem(at: tempURL)
             throw error

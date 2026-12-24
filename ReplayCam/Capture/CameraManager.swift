@@ -33,6 +33,11 @@ final class CameraManager: ObservableObject {
     /// Set when the requested frame rate was not available on this camera.
     @Published var fpsNotice: String?
 
+    /// The instant replay on screen; nil while the delayed picture is showing.
+    @Published private(set) var replay: ReplayPlayer?
+    /// The pictures of the film strip under the delayed picture.
+    let filmstrip = LiveFilmstrip()
+
     /// Frame rate the user asked for (Settings).
     nonisolated(unsafe) var targetFPS: Int32 = 30
     nonisolated(unsafe) var cameraPosition: AVCaptureDevice.Position = .back
@@ -55,6 +60,11 @@ final class CameraManager: ObservableObject {
         session = CaptureSessionController(frames: frames)
         frames.onLivePicture = { [weak self] picture in self?.realtimeImage = picture }
         frames.onDelayedPicture = { [weak self] picture in self?.delayedImage = picture }
+        frames.onStripPicture = { [weak filmstrip, weak frames] picture, time in
+            guard let frames else { return }
+            filmstrip?.add(picture, at: time, window: frames.buffer.maxDuration)
+        }
+        frames.onBufferCleared = { [weak filmstrip] in filmstrip?.clear() }
     }
 
     // MARK: - Public API
@@ -79,20 +89,63 @@ final class CameraManager: ObservableObject {
         if seconds > frames.buffer.duration { delayedImage = nil }
     }
 
+    /// Saves the last `duration` seconds as a clip.
     func saveRecentFrames(duration: TimeInterval) {
-        guard !isSaving else { return }
-        let recent = frames.buffer.frames(since: CaptureClock.now - duration)
-        guard !recent.isEmpty else { return }
+        save(frames.buffer.frames(since: CaptureClock.now - duration))
+    }
 
+    private func save(_ chosen: [TimestampedFrame]) {
+        guard !isSaving, !chosen.isEmpty else { return }
         isSaving = true
-        ClipSaver.save(frames: recent, fps: frames.captureFPS, intrinsics: frames.intrinsics) { [weak self] failure in
+        showSuccess = false
+        ClipSaver.save(frames: chosen, fps: frames.captureFPS, intrinsics: frames.intrinsics) { [weak self] failure in
             self?.isSaving = false
             self?.saveError = failure
             self?.showSuccess = (failure == nil)
         }
     }
 
+    // MARK: - Instant replay
+
+    /// Whether enough has been collected to replay it.
+    var canReplay: Bool { ReplayMath.canReplay(bufferDuration: bufferDuration) }
+
+    /// Seconds the buffer can hold at the current frame rate: the length of the film strip.
+    var bufferSeconds: Double { frames.buffer.maxDuration }
+
+    /// Opens the instant replay on what has been collected up to now and starts playing
+    /// it. The camera goes on recording behind it. Does nothing while there is too
+    /// little to replay.
+    func startReplay() {
+        guard replay == nil,
+              let player = ReplayPlayer(frames: frames.buffer.frames(since: 0), window: bufferSeconds,
+                                        delay: frames.delaySeconds, strip: filmstrip.pictures) else { return }
+        frames.showsDelayedPicture = false
+        replay = player
+        player.play()
+    }
+
+    /// Closes the replay; the delayed picture carries on.
+    func endReplay() {
+        guard let replay else { return }
+        // The last replay picture stays for the blink of an eye until the first delayed
+        // one is there — unless that will take a while; then the countdown is shown.
+        let resumesAtOnce = !isStalled && frames.buffer.duration >= frames.delaySeconds
+        delayedImage = resumesAtOnce ? replay.picture : nil
+        self.replay = nil
+        frames.showsDelayedPicture = true
+    }
+
+    /// Saves the stretch chosen in the replay as a clip.
+    func saveReplayRange() {
+        guard let replay else { return }
+        save(replay.chosenFrames)
+    }
+
+    // MARK: - Camera and settings
+
     func switchCamera() {
+        endReplay()
         let newPosition: AVCaptureDevice.Position = (cameraPosition == .back) ? .front : .back
         cameraPosition = newPosition
         currentPosition = newPosition
@@ -114,6 +167,7 @@ final class CameraManager: ObservableObject {
 
     /// Stops the camera and releases the buffered frames. Call when leaving the camera screen.
     func stop() {
+        endReplay()
         bufferTimer = nil
         events.stop()
         UIDevice.current.endGeneratingDeviceOrientationNotifications()
@@ -183,6 +237,7 @@ final class CameraManager: ObservableObject {
     private func refreshStatus() {
         bufferFrameCount = frames.buffer.count
         bufferDuration   = frames.buffer.duration
+        filmstrip.footageStart = frames.buffer.oldestTimestamp
 
         let stalled = FrameTiming.isStalled(lastArrival: frames.lastArrival, now: CaptureClock.now)
         if stalled {

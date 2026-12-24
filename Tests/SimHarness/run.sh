@@ -24,7 +24,8 @@ APP_NAMES=(CameraManager.swift SkeletonVideoExporter.swift PoseDetector.swift Vi
            ScrubberMath.swift AngleSeries.swift PoseModel.swift JointAngles.swift SkeletonRenderer.swift
            CaptureScreenMath.swift ClipSaver.swift FrameTiming.swift FrameProcessor.swift
            CaptureMessages.swift CaptureEventMonitor.swift CaptureSessionController.swift
-           ClipImporter.swift OfflineGuard.swift)
+           ClipImporter.swift OfflineGuard.swift
+           RangeStripMath.swift RangePlayback.swift ReplayMath.swift ReplayPlayer.swift LiveFilmstrip.swift)
 APP_FILES=()
 for name in $APP_NAMES; do
   found=$(find "$SRC" -name "$name" -type f | head -1)
@@ -62,28 +63,58 @@ if [ -z "$POSE_MODEL" ]; then echo "‼️ 找不到骨架模型檔 pose_landmar
 cp "$POSE_MODEL" "$OUT/pose_landmarker_full.task"
 POSE_MODEL="$OUT/pose_landmarker_full.task"
 
+# ── Compile ──
 rm -f "$OUT/harness_bin"
 xcrun -sdk iphonesimulator swiftc -target arm64-apple-ios17.6-simulator -swift-version 5 -Onone \
+  -wmo -num-threads 6 \
   -parse-as-library "${FRAMEWORK_DIRS[@]/#/-F}" "${APP_FILES[@]}" "$HERE"/*.swift -o "$OUT/harness_bin" 2> "$OUT/compile.log"
 if [ ! -x "$OUT/harness_bin" ]; then
   echo "‼️ 編譯失敗"; grep "error:" "$OUT/compile.log" | sort -u | head -20; exit 2
 fi
+[ -n "$COMPILE_ONLY" ] && exit 0
+
+# ── Run ──
+# The tests are in groups that do not depend on each other (see Main.swift). They run
+# at the same time, each as its own process with its own home and temporary folder, so
+# one group never sees the files another one is writing.
+# SIMCTL_CHILD_* variables are handed to the test program inside the simulator.
+run_group() {
+  local home="$OUT/home_$1"
+  mkdir -p "$home/Documents" "$home/Library" "$home/tmp"
+  # Keep the Mac awake; give up after 5 minutes (a normal run takes about half a minute).
+  SIMCTL_CHILD_DYLD_FRAMEWORK_PATH="${(j.:.)FRAMEWORK_DIRS}" SIMCTL_CHILD_REPLAYCAM_POSE_MODEL="$POSE_MODEL" \
+  SIMCTL_CHILD_CFFIXED_USER_HOME="$home" SIMCTL_CHILD_HOME="$home" SIMCTL_CHILD_TMPDIR="$home/tmp/" \
+  SIMCTL_CHILD_REPLAYCAM_TEST_GROUP="$1" \
+    caffeinate -dimsu perl -e 'alarm 300; exec @ARGV' xcrun simctl spawn booted "$OUT/harness_bin" > "$OUT/test_$1.log" 2>&1
+}
+GROUP_NAMES=(${=$(SIMCTL_CHILD_DYLD_FRAMEWORK_PATH="${(j.:.)FRAMEWORK_DIRS}" SIMCTL_CHILD_REPLAYCAM_TEST_GROUP=list \
+                  xcrun simctl spawn booted "$OUT/harness_bin" 2>/dev/null)})
+if [ ${#GROUP_NAMES} -eq 0 ]; then echo "‼️ 測試程式無法在模擬器裡執行（模擬器有開機嗎？）"; exit 2; fi
 
 START=$(date +%s)
-# Keep the Mac awake; give up after 5 minutes (a normal run takes about 1 minute).
-# SIMCTL_CHILD_* variables are handed to the test program inside the simulator.
-SIMCTL_CHILD_DYLD_FRAMEWORK_PATH="${(j.:.)FRAMEWORK_DIRS}" SIMCTL_CHILD_REPLAYCAM_POSE_MODEL="$POSE_MODEL" \
-  caffeinate -dimsu perl -e 'alarm 300; exec @ARGV' xcrun simctl spawn booted "$OUT/harness_bin" > "$OUT/test.log" 2>&1
-CODE=$?
+for name in $GROUP_NAMES; do run_group $name & done
+wait
 TOOK=$(( $(date +%s) - START ))
 
+# ── Report ──
 # What the test program wrote, without two kinds of noise from libraries: lines
 # starting with INFO: / WARNING: (MediaPipe starting up), and "unrecognised
 # property key", which the simulator's video decoder writes when it opens the HDR
 # test clip — with no line break, so it lands in front of the next result line.
-results() { sed 's/unrecognised property key//g' "$OUT/test.log" | grep -v -E "^(INFO|WARNING): " }
-if [ "$1" = "-v" ]; then results; else results | grep -E "❌|^結果：|Terminating app|Abort trap"; fi
-grep -q "結果：" "$OUT/test.log" || echo "‼️ 測試沒有跑完（當機或逾時），詳見 $OUT/test.log"
+: > "$OUT/test.log"
+PASSED=0; TOTAL=0; UNFINISHED=()
+for name in $GROUP_NAMES; do
+  sed 's/unrecognised property key//g' "$OUT/test_$name.log" | grep -v -E "^(INFO|WARNING): " >> "$OUT/test.log"
+  line=$(grep "結果：" "$OUT/test_$name.log" | tail -1)
+  if [[ "$line" =~ '結果：([0-9]+)/([0-9]+)' ]]; then
+    PASSED=$(( PASSED + match[1] )); TOTAL=$(( TOTAL + match[2] ))
+  else
+    UNFINISHED+=($name)
+  fi
+done
+if [ "$1" = "-v" ]; then grep -v "^結果：" "$OUT/test.log"; else grep -E "❌|Terminating app|Abort trap" "$OUT/test.log"; fi
+for name in $UNFINISHED; do echo "‼️ 「$name」這一組沒有跑完（當機或逾時），詳見 $OUT/test_$name.log"; done
+echo "結果：$PASSED/$TOTAL 通過"
 echo "（耗時 ${TOOK} 秒；完整紀錄：$OUT/test.log）"
-[ $TOOK -gt 150 ] && echo "⚠️ 耗時異常偏長，電腦可能中途睡眠或負載過高，時間相關的檢查結果不可靠，請重跑。"
-exit $CODE
+[ $TOOK -gt 100 ] && echo "⚠️ 耗時異常偏長，電腦可能中途睡眠或負載過高，時間相關的檢查結果不可靠，請重跑。"
+[ $PASSED -eq $TOTAL ] && [ $TOTAL -gt 0 ] && [ ${#UNFINISHED} -eq 0 ]

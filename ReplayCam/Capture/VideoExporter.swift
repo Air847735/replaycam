@@ -207,14 +207,6 @@ nonisolated enum VideoExporter {
         }
     }
 
-    static func moveToClipsDirectory(from tempURL: URL) throws -> URL {
-        let dir = ClipStore.clipsDirectory
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let dest = dir.appendingPathComponent(tempURL.lastPathComponent)
-        try FileManager.default.moveItem(at: tempURL, to: dest)
-        return dest
-    }
-
     enum ExportError: LocalizedError {
         case noFrames, cannotAddInput, startFailed, exportFailed
         var errorDescription: String? {

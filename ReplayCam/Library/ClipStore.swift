@@ -78,6 +78,27 @@ final class ClipStore: ObservableObject {
             .sorted { $0.date > $1.date }
     }
 
+    /// Moves a finished video file into the library as `<name>.<extension>`; if that
+    /// name is taken, as `<name>_2`, `<name>_3`, and so on. The move itself finds out
+    /// whether a name is free, so two files can never end up with the same one, and a
+    /// file that is already there is never touched.
+    static nonisolated func moveIntoLibrary(_ file: URL, directory: URL = clipsDirectory, name: String) throws -> URL {
+        let fm = FileManager.default
+        try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        var taken: Error = CocoaError(.fileWriteFileExists)
+        for number in 1...999 {
+            let unique = number == 1 ? name : "\(name)_\(number)"
+            let destination = directory.appendingPathComponent("\(unique).\(file.pathExtension)")
+            do {
+                try fm.moveItem(at: file, to: destination)
+                return destination
+            } catch let error as CocoaError where error.code == .fileWriteFileExists {
+                taken = error
+            }
+        }
+        throw taken
+    }
+
     // MARK: - Init
 
     private init() {

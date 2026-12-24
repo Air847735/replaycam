@@ -17,6 +17,11 @@ nonisolated final class FrameProcessor: @unchecked Sendable {
     /// the screen. Set both once, before the first frame.
     var onLivePicture: @MainActor (UIImage?) -> Void = { _ in }
     var onDelayedPicture: @MainActor (UIImage?) -> Void = { _ in }
+    /// Called on the main thread with a small picture for the film strip and the time
+    /// it was captured.
+    var onStripPicture: @MainActor (UIImage, TimeInterval) -> Void = { _, _ in }
+    /// Called on the main thread when everything buffered so far was thrown away.
+    var onBufferCleared: @MainActor () -> Void = {}
 
     private static let log = Logger(subsystem: "com.tiss.ReplayCam", category: "camera")
     private static let jpegQualityKey = CIImageRepresentationOption(
@@ -27,6 +32,8 @@ nonisolated final class FrameProcessor: @unchecked Sendable {
     private static let livePictureSize: CGFloat = 600
     /// Long side of the delayed picture, in pixels.
     private static let delayedPictureSize: CGFloat = 1920
+    /// Height of a picture on the film strip, in pixels.
+    private static let stripPictureHeight: CGFloat = 200
 
     private let ciContext = CIContext(options: [.useSoftwareRenderer: false])
     private let decodeQueue = DispatchQueue(label: "com.replaycam.decode", qos: .userInitiated)
@@ -37,6 +44,7 @@ nonisolated final class FrameProcessor: @unchecked Sendable {
         var lastArrival: TimeInterval = 0
         var intrinsics: Data?
         var captureFPS: Int32 = 30
+        var showsDelayedPicture = true
     }
     private let shared = OSAllocatedUnfairLock(initialState: SharedState())
 
@@ -47,6 +55,8 @@ nonisolated final class FrameProcessor: @unchecked Sendable {
     private var delayedShown = false
     private var droppedSinceReport = 0
     private var lastDropReport: TimeInterval = 0
+    /// When the last film strip picture was captured (0 = none since the last reset).
+    private var lastStripPicture: TimeInterval = 0
 
     /// True while a delayed picture is being decoded. If decoding ever falls behind,
     /// the next frame is skipped instead of queueing up (which would add extra,
@@ -59,6 +69,13 @@ nonisolated final class FrameProcessor: @unchecked Sendable {
     var delaySeconds: Double {
         get { shared.withLock { $0.delaySeconds } }
         set { shared.withLock { $0.delaySeconds = newValue } }
+    }
+
+    /// Whether the delayed picture is being produced. Switched off while a replay is on
+    /// screen, which then has the decoder to itself. Recording is not affected.
+    var showsDelayedPicture: Bool {
+        get { shared.withLock { $0.showsDelayedPicture } }
+        set { shared.withLock { $0.showsDelayedPicture = newValue } }
     }
 
     /// When the most recent frame arrived (0 = none since the last reset).
@@ -90,6 +107,7 @@ nonisolated final class FrameProcessor: @unchecked Sendable {
             buffer.clear()
             clock.reset()
             frameCount = 0
+            lastStripPicture = 0
             shared.withLock { $0.lastArrival = 0; $0.intrinsics = nil }
             clearPictures()
         }
@@ -116,12 +134,13 @@ nonisolated final class FrameProcessor: @unchecked Sendable {
             // collecting afresh rather than showing or saving footage with a hole in it.
             buffer.clear()
             clearPictures()
+            lastStripPicture = 0
         }
 
-        let (delaySeconds, captureFPS) = shared.withLock { state -> (Double, Int) in
+        let (delaySeconds, captureFPS, showsDelayed) = shared.withLock { state -> (Double, Int, Bool) in
             state.lastArrival = now
             if let intrinsics { state.intrinsics = intrinsics }
-            return (state.delaySeconds, Int(state.captureFPS))
+            return (state.delaySeconds, Int(state.captureFPS), state.showsDelayedPicture)
         }
 
         let ciImage = CIImage(cvPixelBuffer: pixelBuffer)
@@ -137,8 +156,13 @@ nonisolated final class FrameProcessor: @unchecked Sendable {
         if frameCount % FrameTiming.displayStride(captureFPS: captureFPS, displayFPS: FrameTiming.liveDisplayFPS) == 0 {
             showLivePicture(of: ciImage)
         }
-        if frameCount % FrameTiming.displayStride(captureFPS: captureFPS, displayFPS: FrameTiming.delayedDisplayFPS) == 0 {
+        if showsDelayed,
+           frameCount % FrameTiming.displayStride(captureFPS: captureFPS, displayFPS: FrameTiming.delayedDisplayFPS) == 0 {
             showDelayedPicture(from: now - delaySeconds)
+        }
+        if stamp.time - lastStripPicture >= FrameTiming.stripInterval(bufferSeconds: buffer.maxDuration) {
+            lastStripPicture = stamp.time
+            addStripPicture(of: ciImage, capturedAt: stamp.time)
         }
     }
 
@@ -166,6 +190,19 @@ nonisolated final class FrameProcessor: @unchecked Sendable {
             let picture = UIImage(cgImage: cg)
             DispatchQueue.main.async {
                 MainActor.assumeIsolated { self.onLivePicture(picture) }
+            }
+        }
+    }
+
+    /// Makes a small picture of the frame for the film strip.
+    private func addStripPicture(of frame: CIImage, capturedAt time: TimeInterval) {
+        autoreleasepool {
+            let scale = Self.stripPictureHeight / frame.extent.height
+            let small = frame.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+            guard let cg = ciContext.createCGImage(small, from: small.extent) else { return }
+            let picture = UIImage(cgImage: cg)
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { self.onStripPicture(picture, time) }
             }
         }
     }
@@ -212,7 +249,10 @@ nonisolated final class FrameProcessor: @unchecked Sendable {
     private func clearPictures() {
         clearDelayedPicture()
         DispatchQueue.main.async { [weak self] in
-            MainActor.assumeIsolated { self?.onLivePicture(nil) }
+            MainActor.assumeIsolated {
+                self?.onLivePicture(nil)
+                self?.onBufferCleared()
+            }
         }
     }
 }

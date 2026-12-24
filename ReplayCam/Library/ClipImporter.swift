@@ -77,7 +77,8 @@ nonisolated enum ClipImporter {
 
             try copy(source, staged)
             try fm.setAttributes([.creationDate: now, .modificationDate: now], ofItemAtPath: staged.path)
-            let destination = try moveIntoLibrary(staged, directory: directory, fileExtension: fileExtension, now: now)
+            let destination = try ClipStore.moveIntoLibrary(
+                staged, directory: directory, name: "\(filePrefix)\(Int(now.timeIntervalSince1970))")
             return SavedClip(url: destination, date: now)
         } catch {
             try? fm.removeItem(at: staged)
@@ -90,26 +91,6 @@ nonisolated enum ClipImporter {
     /// rename and cannot be caught half-done.
     static var stagingDirectory: URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("ImportInProgress", isDirectory: true)
-    }
-
-    /// Moves the finished copy into the library as `import_<Unix seconds>.<ext>`; if
-    /// that name is taken, as `…_2`, `…_3`, and so on. The move itself finds out
-    /// whether a name is free, so two imports can never end up with the same one,
-    /// and a file that is already there is never touched.
-    private static func moveIntoLibrary(_ staged: URL, directory: URL, fileExtension: String, now: Date) throws -> URL {
-        let base = "\(filePrefix)\(Int(now.timeIntervalSince1970))"
-        var taken: Error = CocoaError(.fileWriteFileExists)
-        for number in 1...999 {
-            let name = number == 1 ? base : "\(base)_\(number)"
-            let destination = directory.appendingPathComponent("\(name).\(fileExtension)")
-            do {
-                try FileManager.default.moveItem(at: staged, to: destination)
-                return destination
-            } catch let error as CocoaError where error.code == .fileWriteFileExists {
-                taken = error
-            }
-        }
-        throw taken
     }
 
     /// `importVideo(from:)` with the outcome as a value instead of a thrown error —

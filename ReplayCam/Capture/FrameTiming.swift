@@ -18,6 +18,13 @@ nonisolated enum FrameTiming {
     static let liveDisplayFPS = 15
     /// The image caches are emptied once every this many frames (about 10 s at 30 fps).
     static let cacheFlushInterval = 300
+    /// How many pictures the film strip shows when the buffer is full.
+    static let stripPictureCount = 12
+
+    /// Seconds between two pictures on the film strip.
+    static func stripInterval(bufferSeconds: TimeInterval) -> TimeInterval {
+        bufferSeconds / Double(stripPictureCount)
+    }
 
     /// When a frame was really captured: the camera's own timestamp (`pts`), or the
     /// moment it arrived (`now`) if that timestamp is unusable. Both are host-clock

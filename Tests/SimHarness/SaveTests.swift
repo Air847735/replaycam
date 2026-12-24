@@ -39,19 +39,31 @@ func testClipSaver() async {
         check(clipNames() == before && tempClips().subtracting(tempBefore).isEmpty, "沒有畫面時回報錯誤，片段庫與暫存資料夾都沒有多出檔案")
     }
 
-    // ── 3. The clip cannot be moved into the library (a file with that name is already there) ──
+    // ── 3. A clip with that name is already there (two saves in the same second) ──
     let now = Int(Date().timeIntervalSince1970)
     let blockers = (now...(now + 6)).map { dir.appendingPathComponent("replay_\($0).mp4") }
     blockers.forEach { try? Data("existing".utf8).write(to: $0) }
-    tempBefore = tempClips()
+    before = clipNames(); tempBefore = tempClips()
+    do {
+        let url = try await ClipSaver.writeClip(frames: frames, fps: 30, intrinsics: nil)
+        check(url.lastPathComponent.hasSuffix("_2.mp4") && clipNames().subtracting(before) == [url.lastPathComponent],
+              "同一秒存兩次：第二支改名為 …_2（\(url.lastPathComponent)）")
+        check(blockers.allSatisfy { (try? Data(contentsOf: $0)) == Data("existing".utf8) }, "原本的檔案不會被蓋掉")
+        check(tempClips().subtracting(tempBefore).isEmpty, "暫存資料夾沒有留下檔案")
+        try? fm.removeItem(at: url)
+    } catch { check(false, "名字被用掉時應該換一個名字，不應失敗：\(error)") }
+    blockers.forEach { try? fm.removeItem(at: $0) }
+
+    // ── The library folder cannot be written to ──
+    before = clipNames(); tempBefore = tempClips()
+    try? fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: dir.path)
     do {
         _ = try await ClipSaver.writeClip(frames: frames, fps: 30, intrinsics: nil)
-        check(false, "片段庫已有同名檔案時應回報錯誤")
+        check(false, "片段庫寫不進去時應回報錯誤")
     } catch {
-        check(tempClips().subtracting(tempBefore).isEmpty, "搬進片段庫失敗時，暫存檔會清掉")
-        check(blockers.allSatisfy { (try? Data(contentsOf: $0)) == Data("existing".utf8) }, "原本的檔案不會被蓋掉")
+        check(tempClips().subtracting(tempBefore).isEmpty && clipNames() == before, "搬進片段庫失敗時回報錯誤，暫存檔會清掉")
     }
-    blockers.forEach { try? fm.removeItem(at: $0) }
+    try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir.path)
 
     // ── 4. The whole flow as the camera uses it: background save, report on the main thread ──
     before = clipNames()

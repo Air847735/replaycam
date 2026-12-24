@@ -12,7 +12,10 @@ import simd
 /// Measured with drawn people whose true speed is known (2026-12-24): somebody moving evenly
 /// comes out 7 % too slow; of the top speeds of a runner, about 80 % are found for the wrists and
 /// elbows, 80–90 % for the knees and 60–80 % for the ankles, and a single moment is off by 20–30 %.
-/// Acceleration, worked out from the same pictures, is off by 55–60 %: that is why there is none.
+/// With thirty pictures a second more than 90 % of the top speeds would be found, but a single
+/// moment would hardly be closer: the model places the joints a little differently every time.
+/// Acceleration, worked out from the same pictures, is off by 55–60 % (with thirty a second
+/// still by about 40 % and more): that is why there is none.
 nonisolated enum JointSpeeds {
     /// How many analysed pictures before and after a moment its speeds are worked out from.
     static let reach = 2

@@ -114,6 +114,11 @@ func testClipImport() async {
           "片段庫認得 .mp4、.mov、.m4v（大小寫都算），其他檔案不列（實際 \(listed.map(\.id).sorted())）")
     check(listed.map(\.id) == ["d.MOV", "c.M4V", "b.mov", "a.mp4"], "清單由新到舊排列")
     check(ClipStore.listClips(in: work.appendingPathComponent("nowhere")).isEmpty, "資料夾不存在時是空清單，不當機")
+    let sizes = work.appendingPathComponent("sizes", isDirectory: true)
+    try? fm.createDirectory(at: sizes, withIntermediateDirectories: true)
+    for (name, bytes) in [("a.mp4", 1500), ("b.mov", 2500)] { try? Data(count: bytes).write(to: sizes.appendingPathComponent(name)) }
+    let used = await ClipStore.bytesUsed(in: sizes), usedNowhere = await ClipStore.bytesUsed(in: work.appendingPathComponent("nowhere"))
+    check(used == 4000 && usedNowhere == 0, "設定頁的占用空間是資料夾裡所有檔案加起來（實際 \(used)）")
 
     // ── A normal import ──
     let movie = sources.appendingPathComponent("Holiday Clip.MOV")

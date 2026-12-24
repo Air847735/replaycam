@@ -162,6 +162,7 @@ struct QuickSaveButton: View {
         layout {
             Button(action: action) {
                 SaveLabel(state: state, action: isWide ? "儲存" : "儲存剛才 \(Int(length)) 秒", isStacked: isWide)
+                    .padding(.horizontal, 10)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .contentShape(Rectangle())
             }

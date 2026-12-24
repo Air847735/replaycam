@@ -32,6 +32,14 @@ nonisolated extension CaptureFormatCandidate {
     }
 }
 
+nonisolated extension CaptureFormatCandidate {
+    /// Everything the camera on one side of this device can do; empty if there is none.
+    static func all(of position: AVCaptureDevice.Position) -> [CaptureFormatCandidate] {
+        let camera = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: position)
+        return camera?.formats.map(CaptureFormatCandidate.init(format:)) ?? []
+    }
+}
+
 /// Chooses a camera format for high-frame-rate capture.
 ///
 /// Every frame is JPEG-encoded on the CPU and kept in memory, so resolution must
@@ -74,6 +82,18 @@ nonisolated enum CaptureFormatPicker {
         }
         return (nil, 30)
     }
+
+    /// The frame rates worth offering: those that at least one of the cameras can
+    /// really do — or all of them, if nothing is known about the cameras.
+    static func offeredRates(cameras: [[CaptureFormatCandidate]]) -> [Int] {
+        let known = cameras.filter { !$0.isEmpty }
+        return [30, 60, 120].filter { rate in
+            known.isEmpty || known.contains { resolve(requestedFPS: rate, formats: $0).fps == rate }
+        }
+    }
+
+    /// The longest delay that can be chosen at a given frame rate.
+    static func longestDelay(for fps: Int) -> TimeInterval { min(30, bufferSeconds(for: fps)) }
 
     /// How many seconds of frames to keep in memory at a given frame rate.
     static func bufferSeconds(for fps: Int) -> TimeInterval {

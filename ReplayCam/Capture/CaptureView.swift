@@ -23,7 +23,7 @@ struct CaptureView: View {
 
     var body: some View {
         VideoScreen(controlsVisible: controlsVisible) { isWide, size, insets in
-            if isWide { wideLayout(insets: insets) } else { tallLayout(insets: insets) }
+            if isWide { wideLayout(insets: insets) } else { tallLayout(width: size.width, insets: insets) }
             if camera.replay == nil {
                 LivePreviewWindow(live: camera.livePicture, isMirrored: isMirrored, containerSize: size, place: $livePlace)
                     .transition(.opacity)
@@ -71,7 +71,7 @@ struct CaptureView: View {
 
     // MARK: - Upright layout
 
-    private func tallLayout(insets: EdgeInsets) -> some View {
+    private func tallLayout(width: CGFloat, insets: EdgeInsets) -> some View {
         VStack(spacing: 0) {
             stage
                 .overlay(alignment: .top) {
@@ -101,7 +101,7 @@ struct CaptureView: View {
                             SaveRangeButton(state: saveState, player: replay, isWide: false) { camera.saveReplayRange() }
                         } else {
                             ReplayButton(isEnabled: camera.canReplay, isWide: false, action: openReplay)
-                                .frame(maxWidth: 140)
+                                .frame(maxWidth: width * 0.34)
                             quickSaveButton(isWide: false)
                         }
                     }

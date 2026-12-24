@@ -176,9 +176,7 @@ final class CameraManager: ObservableObject {
     }
 
     /// Longest delay the buffer can serve at the current frame rate.
-    var maxDelay: Double {
-        min(30, CaptureFormatPicker.bufferSeconds(for: activeFPS))
-    }
+    var maxDelay: Double { CaptureFormatPicker.longestDelay(for: activeFPS) }
 
     /// Stops the camera and releases the buffered frames. Call when leaving the camera screen.
     func stop() {

@@ -22,7 +22,6 @@ struct LibraryView: View {
     @ObservedObject private var store = ClipStore.shared
     @Environment(\.clipAnalysisPage) private var analysisPage
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.colorScheme) private var colorScheme
     @State private var filter: ClipScope = .all
     @State private var totals = DayTotals()
     @State private var isImporting = false
@@ -91,14 +90,7 @@ struct LibraryView: View {
         }
         .overlay { if isImporting { ImportingOverlay() } }
         .navigationTitle(pageTitle)
-        // Not the large title: on iOS 26 the bar's background covers it.
-        .navigationBarTitleDisplayMode(.inline)
-        // One plain band with the day's title below it, instead of pictures shining through.
-        .toolbarBackground(Theme.page, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
-        // Said outright: iOS 26 otherwise turns the title white when dark pictures pass
-        // under it, whatever the background.
-        .toolbarColorScheme(colorScheme, for: .navigationBar)
+        .pageNavigationBar()
         // Nothing else can be done while a video is being imported — going back included.
         .navigationBarBackButtonHidden(isImporting || selection != nil)
         .toolbar { toolbar(shown: shown) }

@@ -211,6 +211,12 @@ final class ClipStore: ObservableObject {
 
     // MARK: - Private persistence
 
+    /// How much room the files in a folder take.
+    nonisolated static func bytesUsed(in directory: URL) async -> Int64 {
+        let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.fileSizeKey])
+        return (files ?? []).reduce(0) { $0 + Int64((try? $1.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0) }
+    }
+
     private func refreshAsync() async {
         let dir = Self.clipsDirectory
         let newClips: [SavedClip] = await Task.detached(priority: .utility) {

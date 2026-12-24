@@ -133,19 +133,3 @@ struct RunnerSkeleton: View {
         .accessibilityHidden(true)
     }
 }
-
-/// The institute's logo. Its lettering is black, so in dark mode it is set on white.
-struct InstituteLogo: View {
-    @Environment(\.colorScheme) private var colorScheme
-
-    var body: some View {
-        Image("tiss_logo")
-            .resizable()
-            .scaledToFit()
-            .frame(height: 44)
-            .padding(.horizontal, 14).padding(.vertical, 6)
-            .background(colorScheme == .dark ? Color.white.opacity(0.94) : .clear, in: RoundedRectangle(cornerRadius: 12))
-            .frame(maxWidth: .infinity)
-            .accessibilityLabel("國家運動科學中心")
-    }
-}

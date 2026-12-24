@@ -72,16 +72,6 @@ extension Font {
     }
 }
 
-extension View {
-    /// A card on a page.
-    func pageCard(cornerRadius: CGFloat = Theme.cardRadius) -> some View {
-        self
-            .background(Theme.card, in: RoundedRectangle(cornerRadius: cornerRadius))
-            .overlay(RoundedRectangle(cornerRadius: cornerRadius).strokeBorder(Theme.hairline, lineWidth: 1))
-            .contentShape(RoundedRectangle(cornerRadius: cornerRadius))
-    }
-}
-
 nonisolated extension Color {
     init(hex: UInt32) {
         self.init(uiColor: UIColor(hex: hex))
@@ -97,44 +87,5 @@ nonisolated private extension UIColor {
     convenience init(hex: UInt32) {
         self.init(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
                   blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
-    }
-}
-
-// MARK: - The old look (screens that have not been redone yet)
-
-extension Theme {
-    static let brandTop    = Color(red: 0.04, green: 0.16, blue: 0.30)
-    static let brandBottom = Color(red: 0.02, green: 0.22, blue: 0.22)
-    static var brandGradient: LinearGradient {
-        LinearGradient(colors: [brandTop, brandBottom], startPoint: .topLeading, endPoint: .bottomTrailing)
-    }
-    static let patternOpacity: Double = 0.13
-    static let cardPatternOpacity: Double = 0.12
-    static let navigationBar = brandTop
-    static var captureGradient: LinearGradient {
-        LinearGradient(colors: [Color(red: 0.1, green: 0.45, blue: 0.8), Color(red: 0.05, green: 0.6, blue: 0.5)],
-                       startPoint: .topLeading, endPoint: .bottomTrailing)
-    }
-    static var poseGradient: LinearGradient {
-        LinearGradient(colors: [Color(red: 0.4, green: 0.15, blue: 0.7), Color(red: 0.2, green: 0.1, blue: 0.5)],
-                       startPoint: .topLeading, endPoint: .bottomTrailing)
-    }
-    static var posePanelGradient: LinearGradient {
-        LinearGradient(colors: [Color(red: 0.06, green: 0.04, blue: 0.14), Color(red: 0.04, green: 0.08, blue: 0.18)],
-                       startPoint: .topLeading, endPoint: .bottomTrailing)
-    }
-    static let glassFill   = Color.white.opacity(0.08)
-    static let glassStroke = Color.white.opacity(0.12)
-    static let glassCornerRadius: CGFloat = 18
-    static let rowFill       = Color.white.opacity(0.08)
-    static let rowFillSubtle = Color.white.opacity(0.05)
-    static let rowSeparator  = Color.white.opacity(0.15)
-}
-
-extension View {
-    func glassSurface(cornerRadius: CGFloat = Theme.glassCornerRadius) -> some View {
-        self
-            .background(Theme.glassFill, in: RoundedRectangle(cornerRadius: cornerRadius))
-            .overlay(RoundedRectangle(cornerRadius: cornerRadius).stroke(Theme.glassStroke, lineWidth: 1))
     }
 }

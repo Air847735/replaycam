@@ -1,132 +1,168 @@
+import AVFoundation
 import SwiftUI
 
 struct SettingsView: View {
     @AppStorage(AppSettings.Key.defaultDelay) private var defaultDelay: Double = AppSettings.defaultDelay
+    @AppStorage(AppSettings.Key.quickSaveSeconds) private var quickSaveSeconds: Double = AppSettings.quickSaveSeconds
     @AppStorage(AppSettings.Key.recordingFPS) private var recordingFPS: Int = AppSettings.defaultRecordingFPS
     @AppStorage(AppSettings.Key.defaultCamera) private var defaultCamera: String = AppSettings.defaultCamera
     @ObservedObject private var store = ClipStore.shared
-    @State private var showDeleteConfirm = false
-
-    private var supportedFPS: [Int] {
-        let supports120 = ProcessInfo.processInfo.processorCount >= 6
-        return supports120 ? [30, 60, 120] : [30, 60]
-    }
+    /// What the cameras of this device can do. Empty: not known.
+    @State private var backFormats: [CaptureFormatCandidate] = []
+    @State private var frontFormats: [CaptureFormatCandidate] = []
+    @State private var usedBytes: Int64?
+    @State private var asksToDeleteAll = false
 
     var body: some View {
-        ZStack {
-            BrandBackground()
-
+        GeometryReader { geo in
             List {
-                // ── Recording ────────────────────────────────────────────────
-                Section("錄影") {
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            Label("預設延遲", systemImage: "clock")
-                            Spacer()
-                            Text("\(Int(defaultDelay)) 秒")
-                                .font(.system(size: 15, weight: .bold, design: .rounded))
-                                .foregroundColor(.blue)
-                                .monospacedDigit()
-                        }
-                        Slider(value: $defaultDelay, in: 1...30, step: 1)
-                            .tint(.blue)
-                        Text("開啟拍攝時預設的延遲秒數")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                    }
-                    .padding(.vertical, 4)
-
-                    VStack(alignment: .leading, spacing: 10) {
-                        Label("錄影幀率", systemImage: "speedometer")
-                        Picker("", selection: $recordingFPS) {
-                            ForEach(supportedFPS, id: \.self) { fps in
-                                Text("\(fps) fps").tag(fps)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-                        Text(fpsDescription)
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                    }
-                    .padding(.vertical, 4)
-
-                    VStack(alignment: .leading, spacing: 10) {
-                        Label("預設鏡頭", systemImage: "camera")
-                        Picker("", selection: $defaultCamera) {
-                            Text("後鏡頭").tag(AppSettings.Camera.back)
-                            Text("前鏡頭").tag(AppSettings.Camera.front)
-                        }
-                        .pickerStyle(.segmented)
-                        Text("開啟拍攝時預設使用的鏡頭")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                    }
-                    .padding(.vertical, 4)
+                Section("拍攝") {
+                    delayRow
+                    quickSaveRow
+                    cameraRow
+                    frameRateRow
                 }
-
-                // ── Storage ──────────────────────────────────────────────────
-                Section("儲存空間") {
-                    LabeledContent("片段數量", value: "\(store.clips.count) 個")
-                    LabeledContent("佔用空間", value: storageUsed)
-
-                    Button(role: .destructive) {
-                        showDeleteConfirm = true
-                    } label: {
-                        Label("清除所有片段", systemImage: "trash")
-                    }
-                    .disabled(store.clips.isEmpty)
-                    .confirmationDialog("確定要刪除所有片段嗎？", isPresented: $showDeleteConfirm, titleVisibility: .visible) {
-                        Button("刪除全部", role: .destructive) {
-                            store.clips.forEach { store.delete($0) }
-                        }
-                        Button("取消", role: .cancel) {}
-                    } message: {
-                        Text("此操作無法還原，相簿中的影片不受影響")
-                    }
+                Section("片段") {
+                    fact("數量", "\(store.clips.count) 個")
+                    fact("占用空間", usedBytes?.formatted(.byteCount(style: .file)) ?? "計算中…")
+                    Button("刪除全部片段", role: .destructive) { asksToDeleteAll = true }
+                        .foregroundStyle(store.clips.isEmpty ? Theme.inkSoft : Theme.danger)
+                        .disabled(store.clips.isEmpty)
+                        .listRowBackground(Theme.card)
                 }
-
-                // ── About ────────────────────────────────────────────────────
-                Section("關於") {
-                    LabeledContent("版本", value: appVersion)
-                    LabeledContent("建置", value: appBuild)
+                Section {
+                    fact("版本", version)
+                } footer: {
+                    InstituteLogo().padding(.top, 24)
                 }
             }
+            .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
+            .contentMargins(.horizontal, max(Theme.pageMargin, (geo.size.width - 640) / 2), for: .scrollContent)
         }
+        .foregroundStyle(Theme.ink)
+        .background(Theme.page.ignoresSafeArea())
         .navigationTitle("設定")
-    }
-
-    // MARK: - Helpers
-
-    private var fpsDescription: String {
-        switch recordingFPS {
-        case 120: return "超高幀率，最多可儲存 20 秒，需 iPhone 13 Pro 以上"
-        case 60:  return "高幀率，最多可儲存 30 秒，動作細節更流暢"
-        default:  return "標準幀率，最多可儲存 35 秒"
+        .pageNavigationBar()
+        .task {
+            (backFormats, frontFormats) = await Self.readFormats()
+        }
+        .task(id: store.clips.map(\.id)) {
+            usedBytes = await ClipStore.bytesUsed(in: ClipStore.clipsDirectory)
+        }
+        // An alert rather than a confirmation dialog: on iOS 26 a dialog opened by a
+        // double tap stays on screen with buttons that no longer do anything.
+        .alert("刪除全部 \(store.clips.count) 個片段？", isPresented: $asksToDeleteAll) {
+            Button("取消", role: .cancel) {}
+            Button("全部刪除", role: .destructive) { store.clips.forEach(store.delete) }
+        } message: {
+            Text("刪掉之後無法復原。資料夾會留著，已經存到相簿的影片不受影響。")
         }
     }
 
-    private var storageUsed: String {
-        let fm = FileManager.default
-        guard let files = try? fm.contentsOfDirectory(
-            at: ClipStore.clipsDirectory,
-            includingPropertiesForKeys: [.fileSizeKey]
-        ) else { return "0 MB" }
+    // MARK: - Recording
 
-        let bytes = files.compactMap {
-            (try? $0.resourceValues(forKeys: [.fileSizeKey]))?.fileSize
-        }.reduce(0, +)
-
-        let mb = Double(bytes) / 1_048_576
-        return mb < 1 ? String(format: "%.0f KB", mb * 1024)
-                      : String(format: "%.1f MB", mb)
+    private var delayRow: some View {
+        let limits = CaptureScreenMath.delayRange(maxDelay: CaptureFormatPicker.longestDelay(for: recordingFPS))
+        let shown = defaultDelay.clamped(to: limits)
+        return row {
+            LabeledContent("打開時的延遲") {
+                Text("\(Int(shown)) 秒前").font(.timeFigures(20)).foregroundStyle(Theme.tint)
+            }
+            Slider(value: Binding(get: { shown }, set: { defaultDelay = $0 }), in: limits, step: 1) {
+                Text("打開時的延遲")
+            }
+            // On the right is now, on the left the past, as on the capture screen.
+            .environment(\.layoutDirection, .rightToLeft)
+            .tint(Theme.tint)
+            .id(limits)   // iOS 26 does not draw the dots again for other limits
+            .accessibilityValue("\(Int(shown)) 秒前")
+            HStack {
+                Text("\(Int(limits.upperBound)) 秒前")
+                Spacer()
+                Text("\(Int(limits.lowerBound)) 秒前")
+            }
+            .noteStyle()
+            .accessibilityHidden(true)
+        }
     }
 
-    private var appVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "-"
+    private var quickSaveRow: some View {
+        let window = CaptureFormatPicker.bufferSeconds(for: recordingFPS)
+        return Picker("「儲存剛才」的長度", selection: Binding(get: { min(quickSaveSeconds, window) }, set: { quickSaveSeconds = $0 })) {
+            ForEach(CaptureScreenMath.quickSaveLengths(window: window), id: \.self) { seconds in
+                Text(seconds == window ? "全部（\(Int(seconds)) 秒）" : "\(Int(seconds)) 秒").tag(seconds)
+            }
+        }
+        .tint(Theme.tint)
+        .listRowBackground(Theme.card)
     }
 
-    private var appBuild: String {
-        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "-"
+    private var cameraRow: some View {
+        row {
+            Text("打開時的鏡頭")
+            Picker("打開時的鏡頭", selection: $defaultCamera) {
+                Text("後鏡頭").tag(AppSettings.Camera.back)
+                Text("前鏡頭").tag(AppSettings.Camera.front)
+            }
+            .pickerStyle(.segmented)
+        }
+    }
+
+    private var frameRateRow: some View {
+        row {
+            Text("錄影幀率")
+            Picker("錄影幀率", selection: $recordingFPS) {
+                ForEach(CaptureFormatPicker.offeredRates(cameras: [backFormats, frontFormats]), id: \.self) { fps in
+                    Text("\(fps) fps").tag(fps)
+                }
+            }
+            .pickerStyle(.segmented)
+            Text(frameRateNote).noteStyle()
+        }
+    }
+
+    private var frameRateNote: String {
+        let use = switch recordingFPS {
+        case 120: "適合揮棒、起跳這類很快的動作，手機比較容易發熱。"
+        case 60:  "適合較快的動作。"
+        default:  "適合一般動作，手機的負擔最小。"
+        }
+        let isFront = defaultCamera == AppSettings.Camera.front
+        let formats = isFront ? frontFormats : backFormats
+        let possible = CaptureFormatPicker.resolve(requestedFPS: recordingFPS, formats: formats).fps
+        let limit = formats.isEmpty || possible >= recordingFPS ? ""
+            : "\n這台裝置的\(isFront ? "前" : "後")鏡頭最高 \(possible) fps，拍攝時會自動改用。"
+        return "\(use)可以往回看 \(Int(CaptureFormatPicker.bufferSeconds(for: recordingFPS))) 秒。\(limit)"
+    }
+
+    /// Asking the cameras takes a moment. It needs no permission.
+    nonisolated private static func readFormats() async -> ([CaptureFormatCandidate], [CaptureFormatCandidate]) {
+        (CaptureFormatCandidate.all(of: .back), CaptureFormatCandidate.all(of: .front))
+    }
+
+    // MARK: - Pieces
+
+    private func row(@ViewBuilder _ content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 10) { content() }
+            .padding(.vertical, 6)
+            .listRowBackground(Theme.card)
+    }
+
+    private func fact(_ name: String, _ value: String) -> some View {
+        LabeledContent(name) { Text(value).foregroundStyle(Theme.inkSoft) }
+            .listRowBackground(Theme.card)
+    }
+
+    private var version: String {
+        let info = Bundle.main.infoDictionary
+        return "\(info?["CFBundleShortVersionString"] as? String ?? "-")（\(info?["CFBundleVersion"] as? String ?? "-")）"
+    }
+}
+
+private extension View {
+    /// A few words below a setting.
+    func noteStyle() -> some View {
+        font(.footnote).foregroundStyle(Theme.inkSoft)
     }
 }

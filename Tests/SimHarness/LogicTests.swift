@@ -75,6 +75,15 @@ func testFormatPicker() {
     let hdrOnly: [CaptureFormatCandidate] = [f(1920, 1080, 30), f(1920, 1080, 60, eightBit: false)]
     check(CaptureFormatPicker.resolve(requestedFPS: 60, formats: hdrOnly).index == 1, "只有 10-bit 格式時仍可使用")
     check(!f(1920, 1080, 60).supports(fps: 120) && f(1920, 1080, 120).supports(fps: 120), "幀率支援判斷正確")
+
+    // What the settings page offers.
+    check(CaptureFormatPicker.offeredRates(cameras: [backPro, front]) == [30, 60, 120]
+          && CaptureFormatPicker.offeredRates(cameras: [front]) == [30, 60]
+          && CaptureFormatPicker.offeredRates(cameras: [basic, tiny]) == [30], "設定頁只列出這台裝置的鏡頭真的做得到的幀率")
+    check(CaptureFormatPicker.offeredRates(cameras: [basic, backPro]) == [30, 60, 120], "其中一個鏡頭做得到就列出來")
+    check(CaptureFormatPicker.offeredRates(cameras: [[], []]) == [30, 60, 120]
+          && CaptureFormatPicker.offeredRates(cameras: [front, []]) == [30, 60], "不知道鏡頭能力時全部列出，不會空白")
+    check([30, 60, 120].map(CaptureFormatPicker.longestDelay) == [30, 30, 20], "最長延遲不超過緩衝能保留的秒數")
 }
 
 // MARK: - FrameBuffer

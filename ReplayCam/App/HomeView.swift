@@ -3,6 +3,7 @@ import SwiftUI
 /// The first page: start recording at the top, clips and analysis below.
 struct HomeView: View {
     @AppStorage(AppSettings.Key.defaultDelay) private var defaultDelay: Double = AppSettings.defaultDelay
+    @AppStorage(AppSettings.Key.recordingFPS) private var recordingFPS: Int = AppSettings.defaultRecordingFPS
     @ObservedObject private var store = ClipStore.shared
     @State private var showCamera = false
     @State private var playedClip: SavedClip?
@@ -50,6 +51,11 @@ struct HomeView: View {
         .environment(\.clipAnalysisPage) { AnyView(PoseAnalysisResultView(clip: $0)) }
     }
 
+    /// The delay the capture screen will open with.
+    private var startingDelay: Int {
+        Int(min(defaultDelay, CaptureFormatPicker.longestDelay(for: recordingFPS)))
+    }
+
     /// The camera and the player need the phone's attention for themselves.
     private var isMoving: Bool {
         isOnTop && !showCamera && playedClip == nil && scenePhase == .active && !reduceMotion
@@ -60,7 +66,7 @@ struct HomeView: View {
     private func tallLayout(_ size: CGSize) -> some View {
         ScrollView {
             VStack(spacing: 0) {
-                HomeHero(delay: Int(defaultDelay), isMoving: isMoving,
+                HomeHero(delay: startingDelay, isMoving: isMoving,
                          pictureHeight: (size.height * 0.29).clamped(to: 170...330)) { showCamera = true }
                     .background(HeroBackground())
                 cards
@@ -72,7 +78,7 @@ struct HomeView: View {
 
     private func wideLayout(_ size: CGSize) -> some View {
         HStack(spacing: 0) {
-            HomeHero(delay: Int(defaultDelay), isMoving: isMoving,
+            HomeHero(delay: startingDelay, isMoving: isMoving,
                      pictureHeight: nil, isCompact: size.height < 400) { showCamera = true }
                 .frame(width: size.width * 0.52, height: size.height)
                 .background(HeroBackground().ignoresSafeArea(edges: [.leading, .bottom]))

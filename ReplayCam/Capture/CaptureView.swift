@@ -50,14 +50,6 @@ struct CaptureView: View {
             if !Task.isCancelled { camera.showSuccess = false }
         }
         .sensoryFeedback(.success, trigger: camera.showSuccess) { _, new in new }
-        .alert("儲存失敗", isPresented: Binding(
-            get: { camera.saveError != nil },
-            set: { if !$0 { camera.saveError = nil } }
-        )) {
-            Button("確定", role: .cancel) {}
-        } message: {
-            Text("影片沒有存成功，請再按一次儲存。\n（\(camera.saveError ?? "")）")
-        }
     }
 
     private func start() {

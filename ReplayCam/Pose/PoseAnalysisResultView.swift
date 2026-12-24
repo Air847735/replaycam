@@ -45,11 +45,6 @@ struct PoseAnalysisResultView: View {
         }
         .keepsScreenOn(while: !analysis.isFinished || export.isWriting)
         .sensoryFeedback(.success, trigger: export.state) { _, new in new == .saved }
-        .alert("匯出失敗", isPresented: Binding(get: { export.failure != nil }, set: { if !$0 { export.failure = nil } })) {
-            Button("確定", role: .cancel) {}
-        } message: {
-            Text(export.failure ?? "")
-        }
     }
 
     // MARK: - Layouts

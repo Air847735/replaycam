@@ -17,17 +17,16 @@ final class SkeletonExport: ObservableObject {
         if case .writing = state { return true }
         return false
     }
-    /// Why it did not work.
-    @Published var failure: String?
 
     /// `stretch`: only that part of the clip; nil: all of it. Goes on even if the page
     /// is closed meanwhile.
     func start(_ clip: SavedClip, frames: [FrameAnalysis], stretch: ClosedRange<Double>?) {
         if isWriting { return }
         state = .writing(0)
-        let extraTime = BackgroundTime(name: "ReplayCam.skeleton")
         Task {
-            do {
+            let isSaved = await Saving.run("骨架影片沒有匯出成功") {
+                // First, while the user is looking: writing the video can take a minute.
+                try await PhotoLibrarySaver.askForPermission()
                 let video = try await SkeletonVideoExporter.export(url: clip.url, analyses: frames, stretch: stretch) { [weak self] part in
                     DispatchQueue.main.async {
                         MainActor.assumeIsolated { if let self, self.isWriting { self.state = .writing(part) } }
@@ -37,12 +36,8 @@ final class SkeletonExport: ObservableObject {
                 // after this, whether saving worked or not — and it can be tens of MB.
                 defer { try? FileManager.default.removeItem(at: video) }
                 try await PhotoLibrarySaver.saveVideo(at: video)
-                state = .saved
-            } catch {
-                failure = error.localizedDescription
-                state = .ready
             }
-            extraTime.end()
+            state = isSaved ? .saved : .ready
             try? await Task.sleep(for: .seconds(SaveButtonState.savedNoticeSeconds))
             if state == .saved { state = .ready }
         }

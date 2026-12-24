@@ -26,7 +26,7 @@ APP_NAMES=(CameraManager.swift SkeletonVideoExporter.swift PoseDetector.swift Vi
            CaptureMessages.swift CaptureEventMonitor.swift CaptureSessionController.swift
            ClipImporter.swift OfflineGuard.swift
            RangeStripMath.swift RangePlayback.swift ReplayMath.swift ReplayPlayer.swift LiveFilmstrip.swift
-           ClipPlayer.swift ClipTrimmer.swift ClipMetadata.swift SaveButtonState.swift BackgroundTime.swift
+           ClipPlayer.swift ClipTrimmer.swift ClipMetadata.swift SaveButtonState.swift Saving.swift
            PoseAnalysis.swift Theme.swift StageCorners.swift AppPresence.swift)
 APP_FILES=()
 for name in $APP_NAMES; do

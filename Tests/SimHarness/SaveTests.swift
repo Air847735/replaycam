@@ -65,43 +65,44 @@ func testClipSaver() async {
     }
     try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir.path)
 
-    // ── 4. The whole flow as the camera uses it: background save, report on the main thread ──
+    // ── 4. Seeing it through (the camera, the player and the skeleton export all use this) ──
+    struct Problem: LocalizedError { var errorDescription: String? { "空間不足" } }
+    /// Runs a save that fails `failures` times. Tells what happened, one letter each:
+    /// w = the work was done, b = waited until the user was back, a = asked whether to try again.
+    func run(failures: Int, away: Set<Int> = [], answers: [Bool] = []) async -> (isSaved: Bool, log: String, asked: [String]) {
+        var log = "", asked: [String] = [], answers = answers, attempts = 0
+        let isSaved = await Saving.run("這一段沒有存成功", waitIfAway: {
+            guard away.contains(attempts) else { return false }
+            log += "b"
+            return true
+        }, asksToTryAgain: { problem, reason in
+            log += "a"; asked.append("\(problem)：\(reason)")
+            return answers.isEmpty ? false : answers.removeFirst()
+        }, work: {
+            attempts += 1; log += "w"
+            if attempts <= failures { throw Problem() }
+        })
+        return (isSaved, log, asked)
+    }
+    var run1 = await run(failures: 0)
+    check(run1.isSaved && run1.log == "w", "存成功：做一次就好，不問任何問題")
+    run1 = await run(failures: 1, away: [1])
+    check(run1.isSaved && run1.log == "wbw", "鎖上手機或離開 App 而失敗：等使用者回來，自己再存一次，不打擾他")
+    run1 = await run(failures: 1, answers: [true])
+    check(run1.isSaved && run1.log == "waw" && run1.asked == ["這一段沒有存成功：空間不足"], "其他失敗：說明原因並問要不要再試，存的是同一段（\(run1.asked)）")
+    run1 = await run(failures: 9, away: [1], answers: [true, false])
+    check(!run1.isSaved && run1.log == "wbwawa", "一直失敗：每次都問，使用者說「不存了」就停（\(run1.log)）")
+
     before = clipNames()
-    let outcome: SaveOutcome? = await withTimeout(20) {
-        await withCheckedContinuation { (cont: CheckedContinuation<SaveOutcome, Never>) in
-            Task { @MainActor in
-                ClipSaver.save(frames: frames, fps: 30, intrinsics: nil) { failure in
-                    cont.resume(returning: SaveOutcome(failure: failure, onMainThread: Thread.isMainThread))
-                }
-            }
-        }
-    }
-    check(outcome != nil, "存檔完成後一定會回報（不會卡住）")
-    check(outcome?.failure == nil && outcome?.onMainThread == true, "成功時回報沒有錯誤，而且在主執行緒回報")
+    try? fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: dir.path)
+    var reason = ""
+    let isSaved = await Saving.run("剛才的片段沒有存成功", asksToTryAgain: { _, why in
+        // The reason is gone, and the pictures are still there.
+        reason = why
+        try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir.path)
+        return true
+    }, work: { _ = try await ClipSaver.writeClip(frames: frames, fps: 30, intrinsics: nil) })
     let added = clipNames().subtracting(before)
-    check(added.count == 1, "片段庫多了一支片段")
-    var listed = false
-    for _ in 0..<40 where !listed {
-        listed = ClipStore.shared.clips.contains { added.contains($0.url.lastPathComponent) }
-        if !listed { try? await Task.sleep(for: .milliseconds(50)) }
-    }
-    check(listed, "片段庫清單已更新，看得到新片段")
+    check(isSaved && !reason.isEmpty && added.count == 1, "真的寫不進去時（\(reason)），排除原因後再試一次就存好了")
     added.forEach { try? fm.removeItem(at: dir.appendingPathComponent($0)) }
-
-    let failed: SaveOutcome? = await withTimeout(20) {
-        await withCheckedContinuation { (cont: CheckedContinuation<SaveOutcome, Never>) in
-            Task { @MainActor in
-                ClipSaver.save(frames: [], fps: 30, intrinsics: nil) { failure in
-                    cont.resume(returning: SaveOutcome(failure: failure, onMainThread: Thread.isMainThread))
-                }
-            }
-        }
-    }
-    check(failed?.failure?.isEmpty == false && failed?.onMainThread == true,
-          "失敗時回報原因（\(failed?.failure ?? "無")），同樣在主執行緒")
-}
-
-struct SaveOutcome: Sendable {
-    let failure: String?
-    let onMainThread: Bool
 }

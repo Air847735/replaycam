@@ -196,7 +196,7 @@ func testPipeline() async {
         return (duration, first * barPeriod, last * barPeriod)
     }
     let chosen = await saved { camera.saveReplayRange(); check(camera.isSaving, "按「儲存這一段」後進入儲存中") }
-    check(camera.showSuccess && camera.saveError == nil && camera.replay === replay, "存好後仍停在回放，可以再選別段")
+    check(camera.showSuccess && camera.replay === replay, "存好後仍停在回放，可以再選別段")
     if let chosen {
         check(abs(chosen.duration - 1.5) < 0.1, "存下來的長度就是選的 1.5 秒（實得 \(fmt(chosen.duration))）")
         check(abs(wrappedDiff(chosen.first, newest - 1.5)) < 0.08 && abs(wrappedDiff(chosen.last, newest)) < 0.08,
@@ -269,10 +269,12 @@ func testPipeline() async {
     check(camera.isSaving, "按下儲存後進入儲存中狀態")
     for _ in 0..<100 where camera.isSaving { await wait(0.1) }
     check(!camera.isSaving, "儲存會結束（不會卡在儲存中）")
-    check(camera.showSuccess && camera.saveError == nil, "儲存成功旗標正確")
+    check(camera.showSuccess, "儲存成功旗標正確")
     let after = Set((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? [])
     let new = after.subtracting(before)
     check(new.count == 1, "片段庫多了一個檔案")
+    for _ in 0..<40 where !ClipStore.shared.clips.contains(where: { new.contains($0.id) }) { await wait(0.05) }
+    check(ClipStore.shared.clips.contains { new.contains($0.id) }, "片段庫清單已更新，看得到新片段")
     if let name = new.first {
         let url = dir.appendingPathComponent(name)
         let info = await ClipMetadata.read(from: url)

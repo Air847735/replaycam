@@ -17,7 +17,6 @@ struct PlayerView: View {
     /// Width of the video divided by its height.
     @State private var aspect: CGFloat
     @State private var saveState = SaveButtonState.ready
-    @State private var saveError: String?
     @State private var showsAnalysis = false
     @State private var clipsToShare: ClipSelection?
     @State private var clipsToMove: ClipSelection?
@@ -45,11 +44,6 @@ struct PlayerView: View {
             // Deleted: there is nothing left to show.
             if !store.clips.contains(where: { $0.id == clip.id }) { dismiss() }
         })
-        .alert("儲存失敗", isPresented: Binding(get: { saveError != nil }, set: { if !$0 { saveError = nil } })) {
-            Button("確定", role: .cancel) {}
-        } message: {
-            Text("這一段沒有存成功，請再試一次。\n（\(saveError ?? "")）")
-        }
     }
 
     // MARK: - Layouts
@@ -186,20 +180,13 @@ struct PlayerView: View {
     private func saveStretch() {
         let stretch = playback.range
         saveState = .saving
-        // Goes on even if the player is closed, or the app left for a moment.
-        let extraTime = BackgroundTime(name: "ReplayCam.trim")
         Task {
-            do {
-                let part = try await ClipTrimmer.save(stretch, of: clip)
-                store.add(part, nextTo: clip)
-                saveState = .saved
-                try? await Task.sleep(for: .seconds(SaveButtonState.savedNoticeSeconds))
-                if saveState == .saved { saveState = .ready }
-            } catch {
-                saveError = error.localizedDescription
-                saveState = .ready
+            let isSaved = await Saving.run("這一段沒有存成功") {
+                store.add(try await ClipTrimmer.save(stretch, of: clip), nextTo: clip)
             }
-            extraTime.end()
+            saveState = isSaved ? .saved : .ready
+            try? await Task.sleep(for: .seconds(SaveButtonState.savedNoticeSeconds))
+            if saveState == .saved { saveState = .ready }
         }
     }
 }

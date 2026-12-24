@@ -30,8 +30,6 @@ final class CameraManager: ObservableObject {
     @Published var bufferDuration: TimeInterval = 0
     @Published var errorMessage = ""
     @Published var showSuccess = false
-    /// Non-nil when the last save failed; shown to the user as an alert.
-    @Published var saveError: String?
     /// True while the camera should be running but no frames are arriving
     /// (phone call, another app using the camera, overheating, …).
     @Published var isStalled = false
@@ -133,10 +131,14 @@ final class CameraManager: ObservableObject {
         guard !isSaving, !chosen.isEmpty else { return }
         isSaving = true
         showSuccess = false
-        ClipSaver.save(frames: chosen, fps: frames.captureFPS, intrinsics: frames.intrinsics) { [weak self] failure in
+        let fps = frames.captureFPS, intrinsics = frames.intrinsics
+        Task { [weak self] in
+            let isSaved = await Saving.run("剛才的片段沒有存成功") {
+                _ = try await ClipSaver.writeClip(frames: chosen, fps: fps, intrinsics: intrinsics)
+                ClipStore.shared.refresh()
+            }
             self?.isSaving = false
-            self?.saveError = failure
-            self?.showSuccess = (failure == nil)
+            self?.showSuccess = isSaved
         }
     }
 

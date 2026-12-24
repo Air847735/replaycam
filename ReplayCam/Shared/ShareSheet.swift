@@ -49,10 +49,9 @@ private final class SaveVideoActivity: UIActivity {
 
     override func perform() {
         guard let url else { activityDidFinish(false); return }
-        UISaveVideoAtPathToSavedPhotosAlbum(url.path, self, #selector(didFinish(_:error:context:)), nil)
-    }
-
-    @objc private func didFinish(_ path: String, error: Error?, context: UnsafeMutableRawPointer?) {
-        activityDidFinish(error == nil)
+        Task {
+            let isSaved = await Saving.run("影片沒有存到相簿") { try await PhotoLibrarySaver.saveVideo(at: url) }
+            activityDidFinish(isSaved)
+        }
     }
 }

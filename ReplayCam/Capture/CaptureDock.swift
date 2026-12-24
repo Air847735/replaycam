@@ -105,7 +105,9 @@ struct CaptureTimeline: View {
         if let replay = camera.replay {
             RangeEdgeText(playback: replay, edge: edge) { ReplayText.ago(replay.duration - $0) }
         } else {
-            Text(edge == .start ? "\(Int(camera.bufferSeconds)) 秒前" : "現在").timeScaleStyle()
+            // While the camera is paused, the strip ends where the footage does.
+            let end = camera.filmstrip.stoppedAt == nil ? "現在" : "暫停時"
+            Text(edge == .start ? "\(Int(camera.bufferSeconds)) 秒前" : end).timeScaleStyle()
         }
     }
 }

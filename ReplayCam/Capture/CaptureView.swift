@@ -82,7 +82,7 @@ struct CaptureView: View {
                     mirrorButton
                     cameraButton
                 } else {
-                    StillRecording(isNarrow: areBeside)
+                    CameraMeanwhile(isPaused: camera.isStalled, isNarrow: areBeside)
                 }
             }
             .overlay(alignment: .top) {
@@ -260,15 +260,20 @@ struct CaptureView: View {
     }
 }
 
-/// Shown during a replay: the camera has not stopped.
-private struct StillRecording: View {
+/// Shown during a replay: the camera goes on recording. Unless it is paused.
+private struct CameraMeanwhile: View {
+    let isPaused: Bool
     let isNarrow: Bool
 
     var body: some View {
         let layout = isNarrow ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 6))
         layout {
-            Circle().fill(Theme.live).frame(width: 8, height: 8)
-            Text(isNarrow ? "仍在\n錄影" : "仍在錄影")
+            Circle().fill(isPaused ? Theme.videoInkSoft : Theme.live).frame(width: 8, height: 8)
+            if isPaused {
+                Text(isNarrow ? "相機\n暫停中" : "相機暫停中")
+            } else {
+                Text(isNarrow ? "仍在\n錄影" : "仍在錄影")
+            }
         }
         .font(.system(size: 13, weight: .semibold))
         .foregroundStyle(.white)
@@ -277,7 +282,7 @@ private struct StillRecording: View {
         .background { if !isNarrow { Capsule().fill(.ultraThinMaterial).frame(height: 32) } }
         .padding(.top, isNarrow ? 10 : 0)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("相機仍在錄影")
+        .accessibilityLabel(isPaused ? "相機暫停中" : "相機仍在錄影")
         .transition(.opacity)
     }
 }

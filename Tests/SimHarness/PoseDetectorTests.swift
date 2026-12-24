@@ -225,6 +225,34 @@ private final class TaskSwitch: @unchecked Sendable {
     func cancel() { lock.lock(); wanted = true; let t = task; lock.unlock(); t?.cancel() }
 }
 
+/// Somebody who leaves the app in the middle of an analysis: from the `leavesAt`th picture
+/// on no picture can be read, until the analysis has waited for them to come back.
+private final class LeavingUser: @unchecked Sendable {
+    private let lock = NSLock()
+    private let leavesAt: Set<Int>
+    private var asked = 0, isAway = false
+    private(set) var returns = 0
+    init(leavesAt: Set<Int>) { self.leavesAt = leavesAt }
+
+    func read(_ generator: AVAssetImageGenerator, _ time: CMTime) throws -> CGImage {
+        try lock.withLock {
+            asked += 1
+            if leavesAt.contains(asked) { isAway = true }
+            if isAway { throw CancellationError() }
+        }
+        return try generator.copyCGImage(at: time, actualTime: nil)
+    }
+
+    func waitIfAway() async -> Bool {
+        lock.withLock {
+            guard isAway else { return false }
+            isAway = false
+            returns += 1
+            return true
+        }
+    }
+}
+
 private final class ProgressLog: @unchecked Sendable {
     private let lock = NSLock()
     private var stored: [Double] = []
@@ -360,6 +388,21 @@ func testPoseDetector() async {
     print("    分析到第 3 張時取消：回報了 \(stopReports.count) 次進度，耗時 \(String(format: "%.2f", Date().timeIntervalSince(started))) 秒")
     check(stopped.isEmpty && stopReports.count <= 4 && stopReports.last != 1.0,
           "分析到一半被取消（分析頁被關掉）：馬上停下來，剩下的畫面不再分析（共 20 張，取消後只回報了 \(stopReports.count) 次進度）")
+
+    // The phone was locked while the analysis ran — twice, the second time just as it went on.
+    let user = LeavingUser(leavesAt: [5, 6, 12])
+    let interrupted = await VideoAnalyzer(modelPath: modelPath, read: { try user.read($0, $1) }, waitIfAway: { await user.waitIfAway() })
+        .analyze(url: clip) { _ in }
+    check(user.returns == 3 && interrupted.map(\.time) == analyses.map(\.time) && interrupted.allSatisfy { $0.poses.count == 1 },
+          "分析到一半鎖定手機或離開 App：等使用者回來，從同一張接著分析，一張都不少（\(interrupted.count) 張）")
+    // A part of the file cannot be read although the user is here.
+    let holed = await VideoAnalyzer(modelPath: modelPath, read: { generator, time in
+        if (0.7...1.3).contains(time.seconds) { throw CancellationError() }
+        return try generator.copyCGImage(at: time, actualTime: nil)
+    }, waitIfAway: { false }).analyze(url: clip) { _ in }
+    check(holed.map(\.time) == analyses.map(\.time).filter { !(0.7...1.3).contains($0) } && holed.count > 10
+          && holed.nearest(to: 1.0) == nil && holed.nearest(to: 0.65) != nil,
+          "影片中間有一段讀不了：其他部分照常分析，那一段沒有骨架，而不是停在前一個骨架上")
 
     // The skeleton video made from that analysis has the skeleton on the person.
     let shoulder = early.first?.poses.first?.keypoints[CocoKeypoint.leftShoulder.rawValue]

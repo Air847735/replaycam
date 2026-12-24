@@ -37,7 +37,7 @@ struct ClipImportCard: View {
                     .frame(width: 30)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("匯入影片").font(.headline).foregroundStyle(Theme.ink)
-                    Text("從相簿或檔案選一支，最長 60 秒")
+                    Text("從相簿或檔案選一支，最長 60 秒\n只在這台裝置上分析，不會上傳")
                         .font(.footnote).foregroundStyle(Theme.inkSoft)
                         .multilineTextAlignment(.leading)
                 }

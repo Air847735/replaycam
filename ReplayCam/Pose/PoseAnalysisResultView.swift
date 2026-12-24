@@ -43,6 +43,7 @@ struct PoseAnalysisResultView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { playback.resumeAfterInterruption() }
         }
+        .keepsScreenOn(while: !analysis.isFinished || export.isWriting)
         .sensoryFeedback(.success, trigger: export.state) { _, new in new == .saved }
         .alert("匯出失敗", isPresented: Binding(get: { export.failure != nil }, set: { if !$0 { export.failure = nil } })) {
             Button("確定", role: .cancel) {}
@@ -164,7 +165,7 @@ struct PoseAnalysisResultView: View {
             if analysis.isFinished {
                 RangeCaption(playback: playback, tellsWhole: true, momentText: TimeFormat.exact)
             } else {
-                Text("每秒分析 10 張畫面，全部在這台裝置上進行").timeScaleStyle()
+                Text("正在一張一張找出骨架，完成後以正常速度播放").timeScaleStyle()
             }
         }
         .padding(.horizontal, 20)
@@ -277,13 +278,8 @@ private struct SkeletonExportButtons: View {
                     .allowsHitTesting(false)
                 }
             }
-            .allowsHitTesting(!isWriting)
+            .allowsHitTesting(!export.isWriting)
             .disabled(!isPossible)
         }
-    }
-
-    private var isWriting: Bool {
-        if case .writing = export.state { return true }
-        return false
     }
 }

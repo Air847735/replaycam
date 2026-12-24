@@ -65,8 +65,10 @@ func testAngleSeries() {
     check(JointPair.allCases.flatMap { [$0.left, $0.right] } == JointAngleKind.allCases, "表格四列剛好涵蓋八個角度，順序不變")
 
     // ── The frame that belongs to a moment ──
-    check(analyses.nearest(to: 0.31)?.time == analyses[3].time && analyses.nearest(to: -5)?.time == 0
-          && analyses.nearest(to: 99)?.time == analyses.last?.time, "目前畫面取時間最接近的那一張")
+    let last = analyses.last?.time ?? 0
+    check(analyses.nearest(to: 0.31)?.time == analyses[3].time && analyses.nearest(to: 0)?.time == 0
+          && analyses.nearest(to: last + 0.15)?.time == last, "目前畫面取時間最接近的那一張")
+    check(analyses.nearest(to: last + 0.25) == nil && analyses.nearest(to: -5) == nil, "附近沒有分析過的畫面時，不拿很遠的骨架來充數")
     check([FrameAnalysis]().nearest(to: 1) == nil, "沒有分析結果時沒有目前畫面")
 }
 

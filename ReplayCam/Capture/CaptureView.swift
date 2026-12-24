@@ -30,10 +30,9 @@ struct CaptureView: View {
             }
         }
         .onAppear(perform: start)
-        .onDisappear {
-            UIApplication.shared.isIdleTimerDisabled = false
-            camera.stop()
-        }
+        .onDisappear { camera.stop() }
+        // The phone usually sits on a tripod, untouched.
+        .keepsScreenOn(while: true)
         .onChange(of: delay) { _, new in camera.setDelay(new) }
         .onChange(of: camera.currentPosition) { _, _ in isMirrored = false }
         .onChange(of: camera.activeFPS) { _, _ in
@@ -65,8 +64,6 @@ struct CaptureView: View {
         camera.cameraPosition = (defaultCamera == AppSettings.Camera.front) ? .front : .back
         isMirrored = false
         camera.checkPermissions()
-        // Keep the screen on: the phone usually sits on a tripod, untouched.
-        UIApplication.shared.isIdleTimerDisabled = true
     }
 
     // MARK: - Upright layout

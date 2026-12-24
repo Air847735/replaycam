@@ -109,8 +109,13 @@ nonisolated extension FrameAnalysis {
 }
 
 nonisolated extension Array where Element == FrameAnalysis {
-    /// The analysed frame closest in time to `time`.
+    /// The analysed frame closest in time to `time` — nil if even that one is too far away
+    /// to say anything about it. (Analysed pictures are about a tenth of a second apart.
+    /// Where a part of the video could not be read, the last skeleton before it must not
+    /// stay on screen as if it belonged there.)
     func nearest(to time: Double) -> FrameAnalysis? {
-        self.min(by: { abs($0.time - time) < abs($1.time - time) })
+        guard let nearest = self.min(by: { abs($0.time - time) < abs($1.time - time) }),
+              abs(nearest.time - time) <= 0.2 else { return nil }
+        return nearest
     }
 }

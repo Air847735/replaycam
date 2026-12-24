@@ -5,11 +5,13 @@ import SwiftUI
 /// 片段庫: the way into the library, and the latest clips to open directly.
 struct HomeLibrarySection: View {
     let clips: [SavedClip]
+    /// False for the moment after the start in which the clips are being looked up.
+    let isLoaded: Bool
     let onPlay: (SavedClip) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            NavigationLink(destination: DateLibraryView()) {
+            NavigationLink(destination: LibraryView()) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text("片段庫").font(.title2.bold()).foregroundStyle(Theme.ink)
                     Spacer()
@@ -24,7 +26,9 @@ struct HomeLibrarySection: View {
             .buttonStyle(PressedStyle())
             .padding(.horizontal, Theme.pageMargin)
 
-            if clips.isEmpty {
+            if !isLoaded {
+                Color.clear.frame(height: 140)
+            } else if clips.isEmpty {
                 HStack(spacing: 14) {
                     Image(systemName: "film.stack").font(.title2).foregroundStyle(Theme.tint)
                     Text("還沒有片段。拍攝時按「儲存」，影片就會出現在這裡。")

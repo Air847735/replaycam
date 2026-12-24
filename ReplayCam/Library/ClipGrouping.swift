@@ -9,13 +9,13 @@ nonisolated struct DateGroup: Identifiable {
     let clips: [SavedClip]
 }
 
-/// Which clips of a day a grid shows.
-nonisolated enum ClipScope: Equatable {
-    /// Every clip of the day, whatever folder it is in ("日期" mode).
+/// Which clips a page of the library shows.
+nonisolated enum ClipScope: Hashable {
     case all
-    /// Only clips that are in no folder ("未分類").
+    /// In no folder.
     case unassigned
-    /// Only clips in the folder with this id.
+    case favourites
+    /// In the folder with this id.
     case folder(String)
 }
 
@@ -73,24 +73,14 @@ nonisolated enum ClipGrouping {
         .sorted { $0.date > $1.date }
     }
 
-    /// The clips of one day that a grid shows: favourites first, then newest first.
-    static func clips(onSameDayAs day: Date,
-                      from clips: [SavedClip],
-                      scope: ClipScope,
-                      folderMap: [String: String],
-                      favoriteIDs: Set<String>,
-                      calendar cal: Calendar = .current) -> [SavedClip] {
-        let byDate = clips.filter { cal.isDate($0.date, inSameDayAs: day) }
-        let base: [SavedClip]
+    /// The clips a page shows, in the order given.
+    static func clips(_ clips: [SavedClip], in scope: ClipScope,
+                      folderMap: [String: String], favoriteIDs: Set<String>) -> [SavedClip] {
         switch scope {
-        case .all:            base = byDate
-        case .folder(let id): base = byDate.filter { folderMap[$0.id] == id }
-        case .unassigned:     base = byDate.filter { folderMap[$0.id] == nil }
-        }
-        return base.sorted { a, b in
-            let fa = favoriteIDs.contains(a.id), fb = favoriteIDs.contains(b.id)
-            if fa != fb { return fa }
-            return a.date > b.date
+        case .all:            return clips
+        case .unassigned:     return clips.filter { folderMap[$0.id] == nil }
+        case .favourites:     return clips.filter { favoriteIDs.contains($0.id) }
+        case .folder(let id): return clips.filter { folderMap[$0.id] == id }
         }
     }
 

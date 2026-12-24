@@ -50,18 +50,17 @@ func testClipGrouping() {
     check(!later.contains { $0.displayDate == "今天" || $0.displayDate == "昨天" },
           "過了兩天之後，不再標成今天或昨天")
 
-    // ── Clips of one day ──
+    // ── Which clips a page shows ──
     let folderMap = ["b.mp4": "F1", "d.mp4": "F1"]
-    let favorites: Set<String> = ["c.mp4"]
-    func pick(_ scope: ClipScope, from source: [SavedClip] = clips) -> [String] {
-        ClipGrouping.clips(onSameDayAs: at(0, 12), from: source, scope: scope,
-                           folderMap: folderMap, favoriteIDs: favorites, calendar: cal).map(\.id)
+    let favorites: Set<String> = ["c.mp4", "d.mp4"]
+    func pick(_ scope: ClipScope) -> [String] {
+        ClipGrouping.clips(clips, in: scope, folderMap: folderMap, favoriteIDs: favorites).map(\.id)
     }
-    check(pick(.all) == ["c.mp4", "a.mp4", "b.mp4"], "當日全部片段：最愛排最前，其餘新到舊（實際 \(pick(.all))）")
-    check(pick(.unassigned) == ["c.mp4", "a.mp4"], "未分類：只列沒放進資料夾的片段")
-    check(pick(.folder("F1")) == ["b.mp4"], "資料夾內：只列這個資料夾、這一天的片段")
+    check(pick(.all) == clips.map(\.id), "全部：每一支都列出，順序不變（新到舊）")
+    check(pick(.unassigned) == ["a.mp4", "c.mp4", "e.mp4", "f.mp4"], "未分類：只列沒放進資料夾的片段")
+    check(pick(.favourites) == ["c.mp4", "d.mp4"], "最愛：只列標了星星的片段，不管在不在資料夾裡")
+    check(pick(.folder("F1")) == ["b.mp4", "d.mp4"], "資料夾內：只列這個資料夾的片段")
     check(pick(.folder("none")).isEmpty, "不存在的資料夾沒有片段")
-    check(pick(.all, from: clips.reversed()) == ["c.mp4", "a.mp4", "b.mp4"], "排序結果不受輸入順序影響")
 
     // ── Total playing time of a day ──
     var totals = DayTotals()

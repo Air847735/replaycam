@@ -30,24 +30,23 @@ struct ClipImportCard: View {
                 Button("從檔案選取") { showFilePicker = true }
             }
         } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "video.badge.plus")
-                    .font(.system(size: 20))
-                    .foregroundColor(.white.opacity(0.85))
+            HStack(spacing: 14) {
+                Image(systemName: "square.and.arrow.down.on.square")
+                    .font(.system(size: 22))
+                    .foregroundStyle(Theme.tint)
+                    .frame(width: 30)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("匯入影片")
-                        .font(.subheadline.bold())
-                        .foregroundColor(.white)
-                    Text("從相簿或檔案選一支影片來分析")
-                        .font(.caption)
-                        .foregroundColor(.white.opacity(0.55))
+                    Text("匯入影片").font(.headline).foregroundStyle(Theme.ink)
+                    Text("從相簿或檔案選一支，最長 60 秒")
+                        .font(.footnote).foregroundStyle(Theme.inkSoft)
+                        .multilineTextAlignment(.leading)
                 }
                 Spacer(minLength: 0)
+                Image(systemName: "chevron.up.chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(Theme.inkSoft)
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .glassSurface()
-            .contentShape(RoundedRectangle(cornerRadius: Theme.glassCornerRadius))
+            .pageCard()
         }
         .menuOrder(.fixed)
         .buttonStyle(.plain)
@@ -115,15 +114,12 @@ struct ImportingOverlay: View {
         ZStack {
             Color.black.opacity(0.001)   // invisible, but swallows touches
                 .ignoresSafeArea()
-            VStack(spacing: 12) {
-                ProgressView()
-                    .tint(.white)
-                Text("匯入中…")
-                    .font(.caption)
-                    .foregroundColor(.white)
+            VStack(spacing: 14) {
+                ProgressView().controlSize(.large)
+                Text("匯入中…").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
             }
-            .padding(20)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
+            .padding(.horizontal, 32).padding(.vertical, 24)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Theme.cardRadius))
         }
     }
 }

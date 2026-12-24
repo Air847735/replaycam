@@ -33,6 +33,8 @@ final class ClipStore: ObservableObject {
     static let shared = ClipStore()
 
     @Published var clips:   [SavedClip]  = []
+    /// False until the folder has been read for the first time.
+    @Published private(set) var hasLoaded = false
     @Published var folders: [ClipFolder] = []
 
     // clipID (filename) → folderID
@@ -136,6 +138,12 @@ final class ClipStore: ObservableObject {
         saveFavorites()
     }
 
+    func setFavorite(_ isFavorite: Bool, for clips: [SavedClip]) {
+        let ids = clips.map(\.id)
+        if isFavorite { favoriteIDs.formUnion(ids) } else { favoriteIDs.subtract(ids) }
+        saveFavorites()
+    }
+
     // MARK: - Folders
 
     // MARK: - Folder hierarchy helpers
@@ -146,10 +154,12 @@ final class ClipStore: ObservableObject {
         folders.filter { $0.parentID == folder.id }
     }
 
-    func createFolder(name: String, parentID: String? = nil) {
+    @discardableResult
+    func createFolder(name: String, parentID: String? = nil) -> ClipFolder {
         let folder = ClipFolder(name: name, parentID: parentID)
         folders.append(folder)
         saveFolders()
+        return folder
     }
 
     func renameFolder(_ folder: ClipFolder, to name: String) {
@@ -200,6 +210,7 @@ final class ClipStore: ObservableObject {
             ClipStore.listClips(in: dir)
         }.value
         self.clips = newClips
+        if !hasLoaded { hasLoaded = true }
     }
 
     private func loadFavorites() {

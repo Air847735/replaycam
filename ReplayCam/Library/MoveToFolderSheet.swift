@@ -1,79 +1,64 @@
 import SwiftUI
 
-// MARK: - Move to folder sheet
-
+/// Asks which folder clips should go to.
 struct MoveToFolderSheet: View {
     let clipIDs: Set<String>
     let onDone: () -> Void
 
     @ObservedObject private var store = ClipStore.shared
     @Environment(\.dismiss) private var dismiss
+    @State private var isNamingFolder = false
+    @State private var newName = ""
 
     var body: some View {
         NavigationStack {
             List {
-                Button {
-                    store.assignClips(clipIDs, to: nil)
-                    onDone(); dismiss()
-                } label: {
-                    Label("移出資料夾（未分類）", systemImage: "xmark.circle")
-                        .foregroundColor(.primary)
+                Section {
+                    ForEach(rows(of: store.rootFolders, level: 0), id: \.folder.id) { row in
+                        Button { move(to: row.folder.id) } label: {
+                            Label(row.folder.name, systemImage: "folder.fill")
+                                .foregroundStyle(Theme.ink)
+                                .padding(.leading, CGFloat(row.level) * 22)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                    }
+                    Button { newName = ""; isNamingFolder = true } label: {
+                        Label("新增資料夾", systemImage: "folder.badge.plus")
+                    }
                 }
-
-                if store.folders.isEmpty {
-                    Text("尚未建立任何資料夾\n請先在日期記錄頁面新增資料夾")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 20)
-                } else {
-                    FolderPickerRows(folders: store.rootFolders, indent: 0) { folder in
-                        store.assignClips(clipIDs, to: folder.id)
-                        onDone(); dismiss()
+                Section {
+                    Button { move(to: nil) } label: {
+                        Label("移出資料夾（未分類）", systemImage: "tray").foregroundStyle(Theme.ink)
                     }
                 }
             }
             .navigationTitle("移至資料夾")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("取消") { dismiss() }
+                ToolbarItem(placement: .topBarLeading) { Button("取消") { dismiss() } }
+            }
+            .alert("新增資料夾", isPresented: $isNamingFolder) {
+                TextField("資料夾名稱", text: $newName)
+                Button("取消", role: .cancel) {}
+                Button("新增並移入") {
+                    let name = newName.trimmingCharacters(in: .whitespaces)
+                    if !name.isEmpty { move(to: store.createFolder(name: name).id) }
                 }
             }
         }
+        .tint(Theme.tint)
+        .presentationDetents([.medium, .large])
     }
-}
 
-// Recursive folder rows with indent
-private struct FolderPickerRows: View {
-    let folders: [ClipFolder]
-    let indent: Int
-    let onSelect: (ClipFolder) -> Void
+    /// Every folder with how deep it lies, in the order they are listed.
+    private func rows(of folders: [ClipFolder], level: Int) -> [(folder: ClipFolder, level: Int)] {
+        folders.flatMap { [($0, level)] + rows(of: store.subfolders(of: $0), level: level + 1) }
+    }
 
-    @ObservedObject private var store = ClipStore.shared
-
-    var body: some View {
-        ForEach(folders) { folder in
-            Button {
-                onSelect(folder)
-            } label: {
-                HStack(spacing: 6) {
-                    if indent > 0 {
-                        Color.clear.frame(width: CGFloat(indent) * 20)
-                        Image(systemName: "arrow.turn.down.right")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                    }
-                    Label(folder.name, systemImage: "folder.fill")
-                        .foregroundColor(.primary)
-                }
-            }
-            FolderPickerRows(
-                folders: store.subfolders(of: folder),
-                indent: indent + 1,
-                onSelect: onSelect
-            )
-        }
+    private func move(to folderID: String?) {
+        store.assignClips(clipIDs, to: folderID)
+        dismiss()
+        onDone()
     }
 }

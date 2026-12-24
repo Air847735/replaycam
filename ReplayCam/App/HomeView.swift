@@ -43,6 +43,8 @@ struct HomeView: View {
             .onDisappear { isOnTop = false }
         }
         .tint(Theme.tint)
+        // The library offers the analysis without knowing about it.
+        .environment(\.clipAnalysisPage) { AnyView(PoseAnalysisResultView(clip: $0)) }
         .fullScreenCover(isPresented: $showCamera) { CaptureView() }
         .fullScreenCover(item: $playedClip) { clip in PlayerView(url: clip.url) }
     }
@@ -80,7 +82,7 @@ struct HomeView: View {
 
     private var cards: some View {
         VStack(alignment: .leading, spacing: 24) {
-            HomeLibrarySection(clips: store.clips) { playedClip = $0 }
+            HomeLibrarySection(clips: store.clips, isLoaded: store.hasLoaded) { playedClip = $0 }
             HomeAnalysisCard()
             InstituteLogo()
         }

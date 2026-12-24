@@ -1,6 +1,6 @@
 # ReplayCam
 
-iOS 相機 App，以延遲畫面為主畫面，讓使用者可以「看到幾秒前的自己」，並儲存最近一段時間的影片片段；存下來的片段可以做骨架分析（關節角度），也可以匯入別處拍的影片來分析。
+iOS 相機 App，以延遲畫面為主畫面，讓使用者可以「看到幾秒前的自己」，隨時回放剛才那幾十秒、選出想要的一段存下來；存下來的片段可以慢動作看、可以做骨架分析（關節角度），也可以匯入別處拍的影片來分析。
 
 ## 專案結構
 
@@ -9,66 +9,78 @@ ReplayCam/
 ├── ReplayCam.xcodeproj/        # Xcode 專案設定（檔案系統同步群組：檔案放進資料夾就會被編譯，不用改專案檔）
 └── ReplayCam/
     ├── App/        入口、首頁
-    ├── Capture/    拍攝與延遲錄影（相機、每幀處理、緩衝、匯出、拍攝畫面）
+    ├── Capture/    拍攝與延遲錄影（相機、每幀處理、緩衝、立即回放、匯出、拍攝畫面）
     ├── Pose/       骨架分析（偵測、角度計算、骨架影片、分析畫面）
-    ├── Library/    片段庫、播放器、匯入影片
+    ├── Library/    片段庫、播放器、另存一段、匯入影片
     ├── Settings/   設定頁、設定值
-    ├── Shared/     共用（設計常數、品牌背景、影片寫入工具、存相簿、分享、格式化）
+    ├── Shared/     共用（設計常數、影片頁面的外框、時間軸與播放控制、影片寫入工具、存相簿、分享、格式化）
     ├── Info.plist
     └── Assets.xcassets/        # 圖示與顏色資源（含 tiss_pattern、tiss_logo）
 
 Tests/SimHarness/               # 模擬器測試（不屬於 Xcode target，不影響 App 建置）
 THIRD_PARTY_NOTICES.md          # 用到的第三方套件與模型（MediaPipe）：來源、版本、授權
-docs/ReplayCam_重構Prompt.md     # 重構與新功能的完整規格（畫面、美術、資料、步驟）；目前只在本機，未納入 git
+docs/ReplayCam_重構Prompt.md     # 重構與新功能的規格（資料、步驟、已知問題）；畫面與美術那幾節已被 2026-12-24 的重新設計取代。目前只在本機，未納入 git
 ```
 
 **引用規則**：`Capture/` 和 `Pose/` 互不引用。兩者都可以引用 `Library/`（片段存在哪、怎麼列出）和 `Shared/`；`Library/` 和 `Shared/` 不能反過來引用 `Capture/` 或 `Pose/`。
+
+片段庫和播放器裡有「骨架分析」的入口，但它們不能引用 `Pose/`，所以分析頁是由 `App/HomeView` 用環境值 `clipAnalysisPage` 交進去的。`HomeView` 裡這一行必須放在最後面（在幾個 `fullScreenCover` 之後），不然從首頁直接開啟的播放器拿不到它。
 
 ### 各資料夾的檔案
 
 | 資料夾 | 檔案 | 內容 |
 |---|---|---|
 | App | `ReplayCamApp` / `RootView` | 入口、根視圖 |
-| | `HomeView` / `HomeCards` | 首頁；`FeatureCard`（大卡片）、`GlassCard`（玻璃小卡），直向橫向共用 |
-| Capture | `ContentView` | 拍攝頁：組合下面三個元件、返回鍵、提示框 |
-| | `DelayedFeedView` / `LivePreviewWindow` / `CaptureControlPanel` | 延遲畫面（含啟動中／倒數／暫停）、可拖曳縮放的即時小視窗、控制列 |
-| | `CaptureScreenMath` | 拍攝頁的規則（倒數、滑桿範圍、儲存鍵狀態、小視窗位置）— 純函式 |
-| | `CameraManager` | 拍攝頁的資料來源：對外的狀態與操作，把下面三個幫手接起來 |
+| | `HomeView` / `HomeHero` / `HomeCards` | 首頁（直向、橫向兩種排法）／上方藍色主視覺（跑者的連續動作、「看見 N 秒前的自己」、開始拍攝）／最近的片段、骨架分析卡片 |
+| Capture | `CaptureView` | 拍攝頁：直向與橫向的排法、返回、左右翻轉、切換鏡頭、進出回放 |
+| | `CapturePictures` / `LivePreviewWindow` | 大畫面（延遲畫面、回放畫面，以及啟動中／倒數／暫停時顯示什麼）／可拖曳縮放的「現在」小視窗 |
+| | `CaptureDock` | 畫面下方：時間軸（錄影中或回放中）、「回放」、「儲存剛才 N 秒」與長度選單、「儲存這一段」 |
+| | `LiveStrip` / `LiveFilmstrip` | 錄影中的時間軸（影格往左流動、白色的延遲標記）／時間軸上的小圖 |
+| | `ReplayPlayer` / `ReplayMath` | 立即回放：播放還在記憶體裡的畫面／回放的規則（純函式） |
+| | `CaptureScreenMath` | 拍攝頁的規則（倒數、延遲範圍、「儲存剛才」取哪一段、儲存鍵狀態、小視窗位置）— 純函式 |
+| | `CameraManager` | 拍攝頁的資料來源：對外的狀態與操作，把下面三個幫手接起來 + `CameraPicture`（一個會一直更新的畫面） |
 | | `CaptureSessionController` | 相機 session：建立、格式與幀率、方向、重新啟動、停止 |
-| | `FrameProcessor` / `FrameTiming` | 每一幀的處理（時間戳、緩衝、兩個畫面）／其中的時間規則（純函式） |
+| | `FrameProcessor` / `FrameTiming` | 每一幀的處理（時間戳、緩衝、兩個畫面、時間軸小圖）／其中的時間規則（純函式） |
 | | `CaptureEventMonitor` / `CaptureMessages` | 系統通知轉成事件／相機相關的提示文字 |
-| | `CaptureFormatPicker` | 相機格式／幀率選擇（≤1080p，不支援時自動降幀率） |
+| | `CaptureFormatPicker` | 相機格式／幀率選擇（≤1080p，不支援時自動降幀率）、這台裝置真的做得到哪些幀率、每種幀率的緩衝與延遲上限 |
 | | `FrameBuffer` / `TimestampedFrame` | Thread-safe 滾動緩衝區／幀資料 + `CaptureClock`（統一時間基準） |
-| | `ClipSaver` / `VideoExporter` / `ExportTimeline` | 存檔流程／寫出 MP4 + `ClipMetadata`／依真實時間戳排幀 |
-| Pose | `PoseAnalysisView` / `PoseAnalysisResultView` | 選片頁（重用片段庫，最上層多一張「匯入影片」卡片）／分析結果頁 |
-| | `AngleGrid` / `AngleChart` / `AngleSeries` | 8 張角度卡片／角度圖表（直向彈出、橫向側欄）／圖表資料（純邏輯） |
+| | `ClipSaver` / `VideoExporter` / `ExportTimeline` | 存檔流程／寫出 MP4／依真實時間戳排幀 |
+| Pose | `PoseAnalysisView` / `PoseAnalysisResultView` | 選片頁（重用片段庫，最上層多一張「匯入影片」卡片）／分析頁 |
+| | `PoseAnalysis` / `SkeletonExport` | 一支片段的分析，進行中與完成後的資料／「匯出骨架影片」從寫檔到存進相簿的流程 |
+| | `AnglePanel` / `AngleCurve` / `AngleSeries` | 角度表（四個部位、左右並排、各帶一條小曲線）與單一部位的大圖表／曲線的畫法／曲線的資料（純邏輯） |
 | | `PoseDetector` / `VideoAnalyzer` | MediaPipe 偵測（含 `PoseLandmarkMap`：模型的 33 個點對應到 App 的 13 個關節）／每秒取樣 10 張做分析（畫面長邊最多 1920） |
 | | `pose_landmarker_full.task` | MediaPipe 的骨架模型檔（約 9.4 MB）；放在資料夾裡就會被打包進 App |
-| | `PoseModel` / `JointAngles` | 關節點、骨架連線、左右分色／8 個角度的定義與計算（純函式） |
-| | `SkeletonRenderer` / `SkeletonVideoExporter` | 把骨架畫到畫面上（線寬依解析度縮放）／讀原片、寫出骨架影片 + `SkeletonFrameLayout`（畫面轉正、尺寸上限） |
-| | `PoseOverlayView` / `RunningFigureView` / `TopDownPoseView` | 疊在影片上的骨架／首頁圖示／俯視圖（目前沒有地方用到，先保留） |
-| Library | `ClipStore` | 片段檔案（`.mp4`、`.mov`、`.m4v`）、最愛、資料夾 |
-| | `ClipGrouping` | 依日期分組、計算總時長 + `DayTotals`（每天的總時長，片段有變動才重算）— 純邏輯 |
+| | `PoseModel` / `JointAngles` | 關節點、骨架連線、每個點屬於哪一側／8 個角度的定義與計算、左右配對 `JointPair`（純函式） |
+| | `SkeletonRenderer` / `SkeletonVideoExporter` | 把骨架畫到畫面上（線寬依解析度縮放）／讀原片（整支或其中一段）、寫出骨架影片 + `SkeletonFrameLayout`（畫面轉正、尺寸上限） |
+| | `PoseOverlayView` / `TopDownPoseView` | 疊在影片上的骨架，打開某個部位時標出角度／俯視圖（目前沒有地方用到，先保留） |
+| Library | `ClipStore` | 片段檔案（`.mp4`、`.mov`、`.m4v`）、最愛、資料夾、占用空間 |
+| | `ClipGrouping` | 依日期分組、哪一頁列哪些片段（`ClipScope`）、計算總時長 + `DayTotals`（每天的總時長，片段有變動才重算）— 純邏輯 |
+| | `LibraryView` | 片段庫、資料夾內頁、骨架分析選片頁共用的一頁：一排資料夾、全部／未分類／最愛、依日期排的方格、多選 |
+| | `ClipCell` / `ClipPicture` | 方格裡的一格（匯入的影片左下角有「匯入」標記）、每天的標題、多選時底部的按鈕／片段的縮圖（做過一次就記在記憶體裡） |
+| | `FolderCards` / `MoveToFolderSheet` / `ClipDialogs` | 資料夾卡片與新增、改名、刪除的對話框／移至資料夾／分享、移動、刪除片段共用的對話框 |
 | | `ClipImporter` / `ClipImportCard` | 匯入影片的規則（檢查、命名、複製、設定日期；不含畫面）／「匯入影片」卡片、來源選單、系統的照片與檔案挑選器、「匯入中…」 |
-| | `DateLibraryView` / `FolderDetailView` / `DayDetailView` | 片段庫首頁（資料夾｜日期）／資料夾內頁／當日片段方格 |
-| | `LibraryRows` / `ClipCell` / `MoveToFolderSheet` | 清單列／片段縮圖格（匯入的影片左下角有「匯入」標記）／移至資料夾 |
-| | `PlayerView` / `PlayerModel` / `ThumbnailScrubber` / `ScrubberMath` | 播放器畫面／播放狀態／縮圖 scrubber／scrubber 的計算（純函式） |
-| Settings | `SettingsView` / `AppSettings` | 設定頁／三個設定值的 key 與預設值（只在這裡定義一次） |
-| Shared | `Theme` / `BrandBackground` | 顏色、圓角等設計常數／品牌漸層背景 + 紋理 |
-| | `PlainVideoPlayer` / `ShareSheet` / `PhotoLibrarySaver` | 無控制列的影片容器／分享面板（中文「儲存影片」）／存到相簿 |
+| | `PlayerView` / `ClipPlayer` / `ClipVideo` | 播放器畫面／播放一支檔案（位置、速度、選了哪一段、時間軸小圖）／影片畫面本身 |
+| | `ClipTrimmer` / `ClipMetadata` | 把選的一段另存成新片段／寫在影片 description 欄位裡的擷取紀錄 |
+| Settings | `SettingsView` / `AppSettings` | 設定頁／四個設定值的 key 與預設值（只在這裡定義一次） |
+| Shared | `Theme` / `PageStyle` / `RunnerFigure` | 顏色、字、圓角等設計常數／一般頁面的導覽列、卡片外框、中心標誌／程式畫的跑者（首頁與骨架分析卡片用） |
+| | `VideoScreen` / `VideoControls` | 所有影片頁面的外框（全黑、安全區、隱藏控制列）+ `VideoLayer`／圓形按鈕、寬按鈕、播放鍵與一張一張看、速度切換 |
+| | `RangePlayback` / `RangeStrip` / `RangeStripMath` | 「可以播放、可以選一段」的共同介面／像「照片」App 剪影片那樣的時間軸／它的計算（純函式） |
+| | `SaveButtonState` / `BackgroundTime` | 儲存鍵的狀態與文字／離開 App 時向系統多要一點時間把檔案寫完 |
+| | `ShareSheet` / `PhotoLibrarySaver` | 分享面板（中文「儲存影片」）／存到相簿 |
 | | `AssetWriterSupport` | `ResumeOnce`、`AssetWriterWatchdog`、`AssetWriterError`（拍攝匯出與骨架匯出共用） |
 | | `UIImage+Video` / `TimeFormat` / `Comparable+Clamped` | 影像縮放與轉 pixel buffer／時間文字／clamp |
 | | `OfflineGuard` | 不讓 App 裡的程式庫把資料送到 Google：連到 `googleapis.com` 的請求在 App 內直接失敗 + `RefusedRequest`（另一道在 `Info.plist`） |
 
 ## 核心功能
 
-- **延遲畫面**：主畫面顯示 N 秒前的鏡頭畫面（可選 1–30 秒，預設可在設定調整）
+- **延遲畫面**：主畫面顯示 N 秒前的鏡頭畫面（1–30 秒，直接拖時間軸上的白色標記；打開時幾秒在設定頁調整）
 - **即時小視窗**：拍攝畫面上的小視窗顯示當下即時畫面，可拖曳、可雙指縮放
 - **循環緩衝區**：依幀率保留 35 秒（30fps）／30 秒（60fps）／20 秒（120fps），以 JPEG 壓縮（quality 0.45）儲存在記憶體
-- **儲存影片**：儲存最近一段時間，匯出為 H.264 MP4（直向 1080×1920、橫向 1920×1080）存到 App 片段庫（首頁稱「日期記錄」，不是系統相簿）
-- **片段庫**：資料夾與日期兩種瀏覽方式、縮圖方格（支援 pinch 調整欄數）、最愛、多選刪除、移至資料夾
-- **播放器**：縮圖 scrubber 拖曳定位、¼× / ½× / 1× 速度切換、最愛、中文匯出分享
-- **骨架分析**：選一支片段，分析 8 個關節角度（左右的肘、膝、髖、肩），可看角度圖表、匯出含骨架的影片到相簿
+- **立即回放**：拍攝畫面下方是最近幾十秒的時間軸。碰一下時間軸（或按「回放」）馬上播放剛才的內容，相機在背後繼續錄；像「照片」App 剪影片那樣拉兩邊的把手選一段，按「儲存這一段」
+- **儲存剛才 N 秒**：不進回放，直接存下剛才在延遲畫面上看到的最後 N 秒（長度在按鈕旁的選單選）。兩種儲存都匯出為 H.264 MP4（直向 1080×1920、橫向 1920×1080），存進 App 的片段庫（不是系統相簿）
+- **片段庫**：資料夾一排在上面、所有片段依日期排在下面；可只看未分類或最愛、雙指縮放調整欄數、跨日期多選（匯出、移動、最愛、刪除）、長按選單
+- **播放器**：和回放一樣的時間軸與按鈕——¼×／½×／1×、一張一張看、只循環播放選的一段、「另存這一段」、匯出分享、直接做骨架分析
+- **骨架分析**：分析 8 個關節角度（左右的肘、膝、髖、肩）。分析進行中就看得到骨架與長出來的曲線；完成後可以播放、點一個部位看大圖表、跳到角度最小或最大的那一刻、只看或只匯出選的一段
 - **匯入影片**：在骨架分析的選片頁，從相簿或檔案選一支影片（`.mov`、`.mp4`、`.m4v`，最長 60 秒），原樣複製進片段庫並直接開始分析；之後和錄製的片段一樣可以播放、標最愛、放資料夾、刪除
 
 延遲錄影和骨架分析是分開的兩件事：拍攝時不做即時骨架分析（會拖慢幀率），骨架分析只對存下來的片段或匯入的影片做。
@@ -77,13 +89,34 @@ docs/ReplayCam_重構Prompt.md     # 重構與新功能的完整規格（畫面�
 
 ```
 ReplayCamApp → RootView → HomeView
-                              ├── ContentView（延遲錄影，fullScreenCover）
+                              ├── CaptureView（拍攝，fullScreenCover）；回放在同一頁裡切換，不是另一頁
+                              ├── PlayerView（點最近的片段，fullScreenCover）
+                              ├── LibraryView（片段庫）→ LibraryView（資料夾內頁，可再往下）
+                              │     └── PlayerView、PoseAnalysisResultView（fullScreenCover）
                               ├── PoseAnalysisView（骨架分析選片；可匯入影片）→ PoseAnalysisResultView（fullScreenCover）
-                              ├── DateLibraryView（日期記錄）
-                              │     ├── FolderDetailView → DayDetailView → PlayerView
-                              │     └── DayDetailView → PlayerView
                               └── SettingsView
+
+PlayerView → PoseAnalysisResultView（fullScreenCover）
 ```
+
+## 畫面設計（2026-12-24 重新設計）
+
+整個 App 只有一個想法：**時間是一條橫的軸，右邊是現在，左邊是過去**。首頁的跑者、拍攝頁的時間軸、播放器、角度曲線、設定頁的延遲滑桿都照這個方向。新增畫面時遵守：
+
+- **顏色的意思固定**（都在 `Theme`）：白線＝大畫面現在顯示的那一刻；青綠 `accent`＝最主要的那顆按鈕、以及會被存下來的那一段；紅點＝現在、正在錄。骨架的左側一律藍、右側一律橘
+- **兩種頁面**：首頁、片段庫、設定是一般頁面，跟著系統的淺色／深色；有影片的頁面（拍攝、播放器、分析）一律全黑
+- **影片頁面都包在 `VideoScreen` 裡**，由它決定橫直向與要留多少邊；不要在各頁自己寫死邊距。點一下畫面＝隱藏或叫回控制列，三頁都一樣。畫面永遠整張顯示、不被控制列蓋住；上方正中間不放東西（人的頭通常在那裡）
+- 橫直向看的是頁面自己的寬高，不是螢幕的（iPad 分割畫面、小視窗才會對）
+- 可以按的東西不小於 44pt（`Theme.touchSize`）；時間數字用 `Font.timeFigures`（窄體、等寬）
+- 刪除一定先問，用 `.alert`
+- App 只有繁體中文。專案的 `developmentRegion` 是 `zh-Hant`，日期、分享面板、照片挑選器才會是中文，**不要改回 `en`**
+
+**iOS 26 上踩過的坑，不要改回去：**
+
+- 不用 `confirmationDialog`：它還在出現的動畫中如果又被點到（連點兩下就會），選單會留在畫面上但按鈕不再有作用。選東西用 `Menu`，確認用 `.alert`
+- 會一直更新的狀態（播放位置、相機畫面）不要讓整頁去觀察，只給真正顯示它的小元件觀察。`Menu` 打開時，如果外層一直重建，點選會沒有反應。拍攝頁的兩個畫面因此各自是一個 `CameraPicture`；播放器與分析頁把 `ClipPlayer` 放在 `@State`，不是 `@StateObject`
+- `VideoScreen` 的邊距是直接問視窗（`WindowInsetsReader`），不是用 SwiftUI 給的：匯入影片之後，分析頁是在系統挑選器還在收起來的時候打開的，這時 SwiftUI 說安全區是 0，關閉鍵會壓在時鐘底下按不到。iPad 上還要避開小視窗左上角的三個視窗按鈕（iPadOS 26），一般的安全區不包含它們
+- `Slider` 的上下限改變時，刻度點不會重畫，要用 `.id(上下限)` 讓它重建
 
 ## 拍攝（Capture）
 
@@ -93,7 +126,9 @@ ReplayCamApp → RootView → HomeView
 
 | 屬性 | 說明 |
 |------|------|
-| `realtimeImage` / `delayedImage` | 即時畫面、延遲畫面 |
+| `livePicture` / `delayedPicture` | 即時畫面、延遲畫面。各是一個 `CameraPicture`，由顯示它的元件自己觀察 |
+| `filmstrip` / `bufferSeconds` | 時間軸上的小圖、時間軸代表幾秒 |
+| `replay` / `canReplay` | 進行中的回放（沒有就是 nil）、累積得夠不夠回放 |
 | `bufferFrameCount` / `bufferDuration` | 緩衝區目前幀數、涵蓋秒數（每 0.5 秒更新） |
 | `isRunning` / `isStalled` | 相機是否啟動、是否暫停中（超過 1 秒沒有畫面） |
 | `errorMessage` / `interruptionMessage` / `fpsNotice` | 啟動失敗原因、被系統暫停的原因、幀率被降級的提示 |
@@ -104,14 +139,15 @@ ReplayCamApp → RootView → HomeView
 |------|------|
 | `checkPermissions()` | 請求相機授權，成功後啟動相機 |
 | `switchCamera()` / `applyFPSSetting(_:)` / `setDelay(_:)` | 切換鏡頭、設定幀率、設定延遲秒數 |
-| `saveRecentFrames(duration:)` | 取出最近 N 秒的幀交給 `ClipSaver` |
+| `startReplay()` / `endReplay()` / `saveReplayRange()` | 打開回放、關閉回放、儲存回放裡選的那一段 |
+| `saveJustSeen(seconds:)` | 儲存剛才在延遲畫面上看到的最後 N 秒 |
 | `stop()` | 離開拍攝頁時停止相機、移除監聽、清空緩衝 |
 | `process(_:)` / `noteDroppedFrame(reason:)` / `handle(_:)` / `startMonitoring()` / `trimBuffer(toLast:)` | 測試用的入口：直接餵幀、餵系統事件，不需要真的相機 |
 
 實際的工作由三個幫手做，`CameraManager` 只負責接線和狀態：
 
 - **`CaptureSessionController`**：擁有 `AVCaptureSession`，所有 session 操作都在它自己的循序佇列上。`start(position:requestedFPS:orientation:completion:)` 先停掉舊的再建新的；幀率由 `CaptureFormatPicker` 挑選 ≤1080p 且真的支援該幀率的格式，不支援就降一級。它同時是相機輸出的 delegate，把每一幀交給 `FrameProcessor`。
-- **`FrameProcessor`**：每一幀的處理。相機在 `queue` 上送幀進 `process(_:)`；畫面透過 `onLivePicture` / `onDelayedPicture` 在主執行緒送出。`reset()` 會等正在處理的那一幀結束再清空。時間規則寫在 `FrameTiming` / `FrameClock`（純函式，有測試）。
+- **`FrameProcessor`**：每一幀的處理。相機在 `queue` 上送幀進 `process(_:)`；畫面透過 `onLivePicture` / `onDelayedPicture` / `onStripPicture` 在主執行緒送出。`reset()` 會等正在處理的那一幀結束再清空。時間規則寫在 `FrameTiming` / `FrameClock`（純函式，有測試）。
 - **`CaptureEventMonitor`**：把六種系統通知（轉向、記憶體警告、相機被暫停／恢復、溫度、執行錯誤）轉成 `CaptureEvent`，由 `CameraManager.handle(_:)` 決定怎麼處理。
 
 **效能與正確性設計（修過的問題，不要改回去）：**
@@ -120,11 +156,26 @@ ReplayCamApp → RootView → HomeView
 - 幀時間戳用相機的 PTS（`CaptureClock`，host clock，單調遞增），不是 `Date()`；PTS 和現在差 1 秒以上才退回用收到的時間
 - 幀間隔超過 1 秒視為中斷：清空緩衝重新累積；`isStalled` 時畫面顯示「相機暫停中」而不是凍結的舊畫面
 - `CIContext` 建立一次、重複使用；每 300 幀 flush cache；收到記憶體警告時緩衝只留最近 15 秒
+- 時間軸的小圖一條只有 12 張（30fps 時約每 3 秒做一張），錄影時幾乎不增加負擔
 - 拍攝頁顯示期間停用自動鎖定（`isIdleTimerDisabled`）；返回鍵要在安全區內
+- 方向感測只登記一次、離開時關掉（`followsOrientation`）：系統會計算登記了幾次，每次重啟相機都登記的話，離開後會一直開著
+
+### 立即回放：`ReplayPlayer`
+
+- 回放播放的是緩衝區裡同一批畫面，沒有先寫成影片檔，所以按下去馬上就播。打開時複製一份「幀的清單」（畫面本身共用、不複製），相機繼續把新的幀寫進緩衝區，關掉回放後延遲畫面直接接上
+- 記憶體：回放開著的時候，相機新錄的那些是多出來的；開著超過緩衝長度（約 35 秒）時，最多是平常的兩倍。關掉就放掉
+- 回放期間延遲畫面停止產生（`showsDelayedPicture = false`），解碼的力氣全給回放；錄影不受影響
+- 時間軸的右端是「打開回放的那一刻」，之後不會再移動。打開時預選剛才在延遲畫面上看到的最後 8 秒；最短可選 1 秒
+- 它自己沒有計時器，由畫面每次更新時呼叫 `tick(elapsed:)`。顯示的是時間最接近的那一幀
+- 規則分兩處：`ReplayMath`（回放才有的）、`Shared/RangeStripMath`（和播放器共用的：手指抓到哪個把手、最短長度、循環），都有測試
+
+### 「儲存剛才 N 秒」存的是哪一段
+
+`CaptureScreenMath.quickSaveSpan`：使用者在大畫面上**看到的**最後 N 秒，也就是從「現在 − 延遲」往回算。延遲 3 秒、存 10 秒，存的是 13 秒前到 3 秒前。**不要改回「現在往回算 N 秒」**：那樣會少掉畫面上剛看到的開頭、多出還沒看到的結尾。緩衝還不夠長時，整段往現在的方向移。時間軸下緣的青綠線畫的就是這一段。
 
 ### `FrameBuffer`
 - `NSLock` 保護內部陣列，可安全從任意 thread 讀寫
-- `configure(maxDuration:fps:)`、`append(_:)`（加幀並清除過期資料）、`findFrame(nearTimestamp:tolerance:)`、`frames(since:)`、`trimToLastSeconds(_:)`、`clear()`
+- `configure(maxDuration:fps:)`、`append(_:)`（加幀並清除過期資料）、`findFrame(nearTimestamp:tolerance:)`、`frames(since:until:)`、`oldestTimestamp`、`trimToLastSeconds(_:)`、`clear()`
 
 ### 存檔：`ClipSaver` → `VideoExporter`
 - `ClipSaver.save(frames:fps:intrinsics:completion:)`：匯出、搬進片段庫、申請背景時間、更新 `ClipStore`，在主執行緒回報成功或失敗原因；失敗時不留殘檔
@@ -133,20 +184,25 @@ ReplayCamApp → RootView → HomeView
 - `requestMediaDataWhenReady` 必須用**循序佇列**；用 `.global()` 並行佇列會偶發當機（兩個回呼同時 append）
 - 寫入器中途失敗會丟出錯誤而不是永遠等待（`ResumeOnce` + `AssetWriterWatchdog`）；失敗時刪除殘檔
 - `ClipMetadata`：把擷取狀況寫進影片的 description 欄位，例如 `ReplayCam v1 fps=30 source=92 output=121 held=29 capture=1080x1920 size=1080x1920`（`held` = 補幀數）。MP4 只保留少數標準欄位，自訂 key 會被丟棄
-- 檔名 `replay_{Unix 秒}.mp4`，完成後搬到 `Documents/ReplayCamClips/`
+- 檔名 `replay_{Unix 秒}.mp4`，完成後搬到 `Documents/ReplayCamClips/`；同一秒存兩次時第二支加 `_2`（`ClipStore.moveIntoLibrary`）
 
 ## 片段庫（Library）
 
 ### `ClipStore`（`@MainActor` ObservableObject, singleton）
 - 管理 `Documents/ReplayCamClips/` 目錄下的 `.mp4`、`.mov`、`.m4v` 檔案（副檔名不分大小寫；App 自己錄的是 `.mp4`，另外兩種來自匯入）；`clips` 依建立日期降序
 - 最愛 `favoriteIDs`、資料夾 `folders`、片段所在資料夾 `clipFolderMap`，都持久化到 `UserDefaults`
-- `refresh()`、`delete(_:)`、`toggleFavorite(_:)`、`createFolder` / `renameFolder` / `deleteFolder`、`assignClips(_:to:)`
+- `refresh()`、`delete(_:)`、`toggleFavorite(_:)` / `setFavorite(_:for:)`、`createFolder` / `renameFolder` / `deleteFolder`、`assignClips(_:to:)`、`add(_:nextTo:)`（另存的片段放進原片的資料夾）、`bytesUsed(in:)`
+- `moveIntoLibrary(_:directory:name:)`：把寫好的檔案一步搬進片段庫，名字被用掉時自己加 `_2`、`_3`。存檔、匯入、另存一段都走這裡
 
-**使用者資料要相容，不能改**：Bundle ID、`Documents/ReplayCamClips/`、UserDefaults 的 key（`favoriteClipIDs`、`clipFolders`、`clipFolderMap`、`defaultDelay`、`recordingFPS`、`defaultCamera`）。改了，使用者更新後片段和設定會不見。
+**使用者資料要相容，不能改**：Bundle ID、`Documents/ReplayCamClips/`、UserDefaults 的 key（`favoriteClipIDs`、`clipFolders`、`clipFolderMap`、`defaultDelay`、`recordingFPS`、`defaultCamera`、`quickSaveSeconds`）。改了，使用者更新後片段和設定會不見。
+
+### `LibraryView`：一頁三用
+
+片段庫、資料夾內頁（給 `folder`）、骨架分析的選片頁（給 `onSelectClip`、`onImportedClip`）是同一個畫面。資料夾最多往下 5 層。刪除資料夾時裡面的影片不會刪，會回到「未分類」。
 
 ### 匯入影片：`ClipImporter` → `ClipImportCard`
 
-讓使用者把別處拍的影片（手機相機、其他攝影機、別人傳來的）放進片段庫做骨架分析。入口只在骨架分析選片頁的最上層；日期記錄頁、資料夾與當日片段的內頁都沒有。影片全程在手機上處理。
+讓使用者把別處拍的影片（手機相機、其他攝影機、別人傳來的）放進片段庫做骨架分析。入口只在骨架分析選片頁的最上層；片段庫與資料夾內頁都沒有。影片全程在手機上處理。
 
 - `ClipImporter.importVideo(from:into:now:)`：檢查 → 複製 → 把檔案日期設成現在（所以剛匯入的會出現在「今天」）。不含畫面，有測試
   - 只收系統能播放、有影像軌、副檔名是 `.mp4`／`.mov`／`.m4v` 的影片，其他一律回「這個影片格式無法讀取」
@@ -155,18 +211,29 @@ ReplayCamApp → RootView → HomeView
   - 先複製到暫存位置（`stagingDirectory`，App 暫存資料夾裡的 `ImportInProgress/`），複製完、日期設好之後才一步搬進片段庫。**不要改回直接複製到片段庫**：從隨身碟或網路磁碟複製要花時間，App 在這中間被關掉的話，片段庫會多出一支只有一半、打不開的片段。上一次被中斷留下的半個檔案，下次匯入開始時清掉（同一時間只會有一個匯入在跑）
   - 檔名 `import_{Unix 秒}.{副檔名小寫}`，同名時加 `_2`、`_3`（由「搬進片段庫」那一步自己判斷名字有沒有被用掉，不會蓋到別的檔案）。**檔名以 `import_` 開頭是「這支是匯入的」唯一的記號**（`SavedClip.isImported`），沒有另外存任何設定值，不要改這個前綴
 - `ClipImportCard`：卡片、來源選單、兩個系統挑選器、失敗提示。匯入期間所在的頁面蓋上 `ImportingOverlay`（「匯入中…」），底下不能操作、返回鍵隱藏
-  - 來源選單是下拉選單（`Menu`），不是確認選單（`confirmationDialog`）。在 iOS 26 上，確認選單還在出現的動畫中如果又被點到（例如在卡片上連點兩下），選單會留在畫面上但按鈕不再有作用。**不要改回確認選單**
+  - 來源選單是下拉選單（`Menu`），不是確認選單（`confirmationDialog`），原因見「畫面設計」
   - 從相簿選：系統的照片挑選器（`PhotosPicker`）。它在 App 之外執行，**不需要、也不要去請求相簿讀取權限**。挑選器交出來的檔案只保證在交接的那個回呼裡存在，所以整個匯入是在回呼裡做完的（`PhotoImportOutcome`）
   - 從檔案選：`fileImporter`。回傳的位置要先 `startAccessingSecurityScopedResource()` 才讀得到，讀完要釋放
 - 匯入成功後呼叫 `ClipStore.refresh()`，並把新片段交給 `onImported`（骨架選片頁用它直接開啟分析）
 
 ### 每天的總時長：`DayTotals`
 
-清單上每一天的「N 個片段 · 總時長」。總時長要讀每個檔案才知道，所以算過就記住，並且記下是用哪些片段算的；這一天的片段有任何變動（新存、匯入、刪除、移進或移出資料夾、在「資料夾｜日期」之間切換）就重算。**不要改回「以日期為 key、算過就不再算」**：那樣片段數會更新、總時長卻停在舊的數字，要重開 App 才會對。
+清單上每一天的「N 個片段 · 總時長」。總時長要讀每個檔案才知道，所以算過就記住，並且記下是用哪些片段算的；這一天的片段有任何變動（新存、匯入、刪除、移進或移出資料夾、在「全部／未分類／最愛」之間切換）就重算。**不要改回「以日期為 key、算過就不再算」**：那樣片段數會更新、總時長卻停在舊的數字，要重開 App 才會對。
 
-### 播放器
-- `PlayerModel` 包裝 `AVPlayer`（播放狀態、時間、30 格縮圖）；`PlayerView` 是畫面；`ThumbnailScrubber` 拖曳時顯示預覽氣泡
+### 播放器：`ClipPlayer` + `RangeStrip`
+
+- `ClipPlayer` 播放一支檔案，一直在選的那一段裡循環（沒選就是整支）；`PlayerView` 是畫面。分析頁用的是同一個 `ClipPlayer`
+- 它和拍攝頁的 `ReplayPlayer` 都實作 `RangePlayback`，所以共用同一條時間軸（`RangeStrip`）和同一排按鈕（`PlaybackControls`），操作起來一模一樣。要改手感，改 `RangeStripMath` 一個地方就好
+- 找畫面一次只做一個，手指拖得比找畫面快時跳過中間的（`show(_:)`），不排隊
+- `start(playing:)` 開始載入，`stop()` 之後就算再呼叫 `play()` 也不會播放。頁面消失時一定要 `stop()`
+- 離開 App 再回來，系統會把影片停住，`resumeAfterInterruption()` 讓它接著播
 - 匯出用 `ShareSheet`（`UIActivityViewController`），排除「拷貝」，以中文「儲存影片」取代系統 Save Video
+
+### 另存一段：`ClipTrimmer`
+
+- 播放器裡拉了把手之後會出現「另存這一段」。原片不動；新片段放在原片旁邊（同一天、時間晚一秒、同一個資料夾），原片是匯入的，新的也算匯入的
+- 影片會用最高品質重新壓縮一次。**不要改成直接剪檔（passthrough）**：直接剪只能從關鍵畫面開始，前面多出來的畫面會藏在檔案裡，之後在別的地方又冒出來
+- 和匯入一樣，先寫在暫存位置，寫完才搬進片段庫
 
 ## 骨架分析（Pose）
 
@@ -176,14 +243,15 @@ ReplayCamApp → RootView → HomeView
 - 3D 位置（`Keypoint.worldPos`）：單位公尺，x 向畫面右、y 向上、z 朝鏡頭（越大越近），原點在兩髖中間。MediaPipe 原本是 y 向下、z 越小越近，在 `PoseLandmarkMap.worldPosition` 轉過來。**不要改方向**：畫面上的骨架靠 z 判斷遠近（近的畫得粗、實）
 - `JointAngles`：8 個角度（左右的肘、膝、髖、肩），三個點的信心值都高於 0.3 才算有效；有 3D 位置就用 3D 算，沒有才用 2D
 - 模型在第一次分析時才載入（在 `VideoAnalyzer` 這個 actor 裡，不佔主執行緒）。找不到模型檔或載入失敗時不當機，結果是每一張都「未辨識到」
-- 分析頁在分析中被關掉時：`VideoAnalyzer.analyze` 每張畫面前都會檢查工作是否已取消，取消就馬上停；`PoseAnalysisResultView` 在分析結束後也先確認頁面還在，才建立播放器，頁面消失時（`onDisappear`）會停止並放掉播放器。**不要拿掉這幾個檢查**：少了它們，分析會在背景跑完（60 秒的影片是 600 張），接著一個看不見的播放器開始播放，匯入的影片還會有聲音
-- `SkeletonVideoExporter` + `SkeletonRenderer`：輸出含骨架的影片（H.264 約 8 Mbps，不含聲音，檔名 `skeleton_{Unix 秒}.mp4`），存到相簿；存完後暫存資料夾裡的那一份會刪掉
+- 分析進行中，`PoseAnalysis` 把每張分析完的畫面、骨架和目前為止的曲線交給頁面。一次只有一張畫面在送往螢幕的路上，螢幕跟不上就跳過中間的，不會堆在記憶體裡；`picture` 和它的骨架一定是同一張的
+- 分析頁在分析中被關掉時：`VideoAnalyzer.analyze` 每張畫面前都會檢查工作是否已取消，取消就馬上停；`PoseAnalysisResultView` 在分析結束後也先確認頁面還在，才開始播放，頁面消失時（`onDisappear`）會停掉播放器。**不要拿掉這幾個檢查**：少了它們，分析會在背景跑完（60 秒的影片是 600 張），接著一個看不見的播放器開始播放，匯入的影片還會有聲音
+- `SkeletonVideoExporter` + `SkeletonRenderer`：輸出含骨架的影片（H.264 約 8 Mbps，不含聲音，檔名 `skeleton_{Unix 秒}.mp4`），整支或只有選的那一段（`stretch`），存到相簿；存完後暫存資料夾裡的那一份會刪掉。流程在 `SkeletonExport`，頁面關掉也會做完
 - **外來的影片**（匯入的影片不像 App 自己錄的那樣固定是 1080p、沒有旋轉標記、一般色彩），骨架影片匯出時：
   - `SkeletonFrameLayout`：輸出尺寸是影片「播放時看到的」尺寸（套用旋轉標記之後），長邊超過 1920 就等比例縮小，寬高取偶數。手機直拍的影片在檔案裡是橫的畫面加一個旋轉標記，匯出時每一張都轉正（90°、180°、270° 都有測試）
   - 檔案裡存的畫面不一定就是播放時看到的畫面。舊式攝影機與廣播格式的像素不是正方形（存 720×480、播放時是 853×480），有的外圍還有一圈不顯示的邊。匯出時每一張都先問這張畫面「實際顯示的是哪一塊」（`CVImageBufferGetCleanRect`），把那一塊裁出來、拉成播放時的形狀，再轉正與縮放（`frameTransform(forFrameShowing:)`）。一般的影片（正方形像素、整張都顯示，包含 App 自己錄的）這一步什麼都不做。**不要改回直接用整張存的畫面**：那樣畫面會被壓窄、旁邊多一條黑邊或多出不該有的邊，骨架也對不到人身上
   - 線寬與關節點大小依短邊比例縮放（短邊 1080 時是 4 與 5 像素，最多縮到四分之一），不同解析度看起來一樣粗
   - 色彩：重畫過的畫面一律是一般色彩。HDR（iPhone 相機預設錄的就是）或廣色域的影片，每一張都重畫，輸出是一般色彩。只有「一般色彩（標示 BT.709 或沒有標示）而且不需要轉正、縮放」的影片——也就是 App 自己錄的片段——才把沒有骨架的畫面原樣寫出去（`hasPlainColours`）。**不要讓 HDR 影片走原樣寫出的路**：兩種畫面混在同一支影片裡會忽亮忽暗
-- 左右分色（左藍、右橘、中間黃）只定義在 `PoseModel`，畫面和匯出影片共用
+- 左右分色（左藍、右橘、中間黃）只定義在 `Theme`，哪個點屬於哪一側在 `PoseModel`；畫面、角度表、匯出影片共用
 
 ## 第三方套件：MediaPipe
 
@@ -215,21 +283,24 @@ App target 的設定是「所有型別預設在主執行緒」（`SWIFT_DEFAULT_
 
 ## 測試
 
-模擬器沒有相機，`Tests/SimHarness/` 把 App 的原始碼與測試一起編譯，在模擬器內執行。目前 457 項檢查：
+模擬器沒有相機，`Tests/SimHarness/` 把 App 的原始碼與測試一起編譯，在模擬器內執行。目前 601 項檢查，分成六組同時跑（各有自己的資料夾，互不影響），編譯完大約半分鐘：
 
 ```bash
 xcrun simctl boot "iPhone 17 Pro"
 Tests/SimHarness/run.sh        # 加 -v 顯示每一項
 ```
 
-- 純邏輯：匯出時間軸、格式選擇、緩衝、日期分組、每天的總時長、拍攝頁規則、每幀時間規則、相機文字與方向、scrubber、角度計算、圖表資料、骨架影片的尺寸與色彩規則
-- 餵合成畫面：每幀處理、延遲播放流程（緩衝 → 延遲畫面 → 中斷 → 恢復 → 存檔）、匯出、存檔流程、骨架影片匯出
+- 純邏輯：匯出時間軸、格式選擇與各幀率的上限、緩衝、日期分組、每天的總時長、拍攝頁規則、每幀時間規則、相機文字與方向、時間軸（抓把手、最短長度、循環）、回放規則、角度計算、曲線資料、骨架影片的尺寸與色彩規則
+- 餵合成畫面：每幀處理、延遲播放流程（緩衝 → 延遲畫面 → 回放 → 選一段存檔 → 中斷 → 恢復）、匯出、存檔流程、骨架影片匯出（整支與一段）
+- 回放與播放器：播放、速度、一張一張看、拉把手、循環、連續拖曳時不排隊、關掉之後不再播放；另存一段的長度、內容、日期、檔名、失敗時不留檔
 - 匯入：測試程式自己寫出測試影片再匯入——檔名與日期、超過長度、不是影片、同一秒匯入兩次、複製到一半時片段庫還看不到這支影片、複製失敗或片段庫寫不進去時不留檔、上次中斷留下的檔案會清掉、片段庫列得出 `.mov`
-- 骨架模型：對照表（純邏輯）；實際執行 MediaPipe 模型，畫面裡的人是程式畫的人形（不是照片）— 關節位置、左右、3D 方向、角度、整支影片的分析、分析到一半取消、骨架影片；外來的影片（旋轉標記 90°／180°／270°、比上限大、比較小、HDR、像素不是正方形、外圍有不顯示的邊）。骨架影片的畫面是整張和「播放原片時看到的畫面」比對的（60×60 個點，只允許骨架本身那一點點不同），另外確認骨架中間露出的是那個人的上衣；光看關節白點在不在不算數，因為白點是照分析出來的位置畫的，底下的畫面歪了它也還在
+- 骨架模型：對照表（純邏輯）；分析進行中交出來的畫面與骨架；實際執行 MediaPipe 模型，畫面裡的人是程式畫的人形（不是照片）— 關節位置、左右、3D 方向、角度、整支影片的分析、分析到一半取消、骨架影片；外來的影片（旋轉標記 90°／180°／270°、比上限大、比較小、HDR、像素不是正方形、外圍有不顯示的邊）。骨架影片的畫面是整張和「播放原片時看到的畫面」比對的（60×60 個點，只允許骨架本身那一點點不同），另外確認骨架中間露出的是那個人的上衣；光看關節白點在不在不算數，因為白點是照分析出來的位置畫的，底下的畫面歪了它也還在
 - 不連網：哪些主機要擋（純邏輯）；實際執行 MediaPipe，確認它要送給 Google 的回報被攔下來、分析照常；三種連線（暫時性的、一般的、共用的）連到回報主機都馬上失敗；其他主機與讀檔案的請求不受影響
 - 系統事件：實際發出通知，確認事件與處理結果
 
-`run.sh` 的 `APP_NAMES` 列出要一起編譯的 App 原始檔（只寫檔名，會自動在 `ReplayCam/` 底下找），新增需要測試的檔案時要加進去。測試含時間相關檢查，需在電腦醒著、負載不高時執行。
+`run.sh` 的 `APP_NAMES` 列出要一起編譯的 App 原始檔（只寫檔名，會自動在 `ReplayCam/` 底下找），新增需要測試的檔案時要加進去；新的測試要加進 `Main.swift` 的其中一組。測試含時間相關檢查，需在電腦醒著、負載不高時執行。「送幀穩定時幾乎沒有補幀」這一項在電腦忙、送幀不穩時會略過（會印出「略過」，總數少一項），不是失敗。
+
+測試不會經過 App 的畫面，也不會套用 App target 的併發設定，所以改完除了跑測試，一定要再用 Xcode 建置一次 App。
 
 測試要連結 MediaPipe。`run.sh` 會到 Xcode 的 DerivedData 裡找這個專案已經準備好的套件；找不到時自動執行一次 `xcodebuild -resolvePackageDependencies`（只有第一次，需要網路）。模型檔會先複製到暫存資料夾再交給測試程式：測試程式是在模擬器裡執行的，直接讀「文件」或「桌面」底下的檔案會被 macOS 的權限詢問卡住不動。
 
@@ -242,6 +313,8 @@ xcrun simctl spawn booted log show --last 2m --style compact --predicate 'proces
 正常的結果是每次分析只有一組「Task … resuming」緊接著「finished with error [-1009]」，沒有任何「creating secure tcp or quic connection」。出現後者就表示有請求出了 App（如果下一行是「ATS failed system trust」，是被第二道擋下的，資料沒有送出，但第一道已經失效）。用 `nettop -p <App 的 PID>` 也看得到連線，但它一秒才看一次，被擋下的連線只存在零點幾秒，常常看不到，不能只靠它。
 
 **模擬器驗證不到、需要真機確認的**：相機格式與幀率選擇（60／120fps、降級提示）、裝置旋轉時影像方向、相機被系統暫停與恢復（來電、分割畫面、過熱）、執行錯誤後自動重啟、切換鏡頭、掉幀時的補幀、長時間錄影的記憶體與溫度、骨架偵測在真機上的準確度與速度（模擬器裡只驗證過示範影片與程式畫的人形）、分析時 App 沒有連網（只在模擬器量過；真機上打開「設定 → 隱私權與安全性 → App 隱私權報告」，做幾次分析之後，「App 網路活動」裡不應該出現 ReplayCam）。
+
+重新設計之後另外要在真機確認的：回放開著時的記憶體與溫度（特別是 120fps、開著超過半分鐘）、時間軸在 60／120fps 下會不會拖慢錄影、回放與拖把手順不順、震動回饋、把手機轉橫時各頁的版面與相機方向、設定頁列出的幀率（模擬器沒有相機，三種都會列出來）、iOS 17／18 上的外觀（模擬器只裝了 iOS 26.4，按鈕與選單的樣子會不同）、另存 HDR 或很長的影片其中一段、匯出骨架影片到相簿、分析進行中一邊顯示畫面時的速度、iPad 上的小視窗與分割畫面。
 
 匯入功能另外要在真機確認的：HDR 影片的顏色（App 裡播放的是 HDR，骨架影片是一般色彩，兩者亮度觀感本來就不同；模擬器裡只驗證過「同一支骨架影片每一張顏色一致」，用的是程式產生的 HDR 影片）、慢動作影片、只存在 iCloud 的影片（下載期間只看得到「匯入中…」，沒有進度）、4K 影片的分析時間、其他相機拍的影片（像素不是正方形、外圍有不顯示的邊的格式，只用程式產生的測試影片驗證過，沒有用真的攝影機檔案試過）、iOS 17／18 上的畫面與挑選器（模擬器只裝了 iOS 26.4）——特別是從相簿選完影片後，分析頁或「匯入失敗」提示是在挑選器還在收起來的時候跳出來的，在 iOS 26.4 上正常，舊版 iOS 要各試一次（選一支幾秒的影片、選一支超過 60 秒的影片）、App 在真機上錄的片段有沒有走「原樣寫出」那條路（取決於真機寫進片段的色彩標示；模擬器裡是沒有標示。就算不是，結果只是每一張都重畫，不會忽亮忽暗）。
 
@@ -257,19 +330,19 @@ xcrun simctl spawn booted log show --last 2m --style compact --predicate 'proces
 | 分支 | 說明 |
 |------|------|
 | `main` | 重構前的版本 |
-| `v2-refactor` | 重構後的版本（第二版），全部內容都在這一個分支：結構重構（步驟 0–15）、骨架模型由 Apple Vision 換成 MediaPipe、匯入影片做骨架分析（步驟 16–20，含外來影片的處理）、擋掉 MediaPipe 的使用統計 |
+| `v2-refactor` | 重構後的版本（第二版），全部內容都在這一個分支：結構重構（步驟 0–15）、骨架模型由 Apple Vision 換成 MediaPipe、匯入影片做骨架分析（步驟 16–20，含外來影片的處理）、擋掉 MediaPipe 的使用統計、畫面與美術重新設計（含立即回放、另存一段） |
 
-重構後的版本只用這一個分支。做的時候原本分成三個分支，一個接一個往下開（`refactor/structure` → `feature/mediapipe-pose` → `feature/pose-import`）；2026-12-24 起前兩個分支的名稱刪掉了，最後一個改名為 `v2-refactor`（規格文件與舊紀錄裡寫的 `feature/pose-import` 指的就是它）。前兩個分支的提交都還在 `v2-refactor` 的歷史裡。要回去看那兩個階段做完時的樣子：`6379cfa`（重構做完，骨架模型還是 Apple Vision）、`a202cb1`（換成 MediaPipe，還沒有匯入功能）。
+重構後的版本只用這一個分支。做的時候原本分成三個分支，一個接一個往下開（`refactor/structure` → `feature/mediapipe-pose` → `feature/pose-import`）；2026-12-24 起前兩個分支的名稱刪掉了，最後一個改名為 `v2-refactor`（規格文件與舊紀錄裡寫的 `feature/pose-import` 指的就是它）。前兩個分支的提交都還在 `v2-refactor` 的歷史裡。要回去看那兩個階段做完時的樣子：`6379cfa`（重構做完，骨架模型還是 Apple Vision）、`a202cb1`（換成 MediaPipe，還沒有匯入功能）。重新設計之前的樣子是 `e5b2380`。
 
 **提交時要注意**：工作目錄裡有幾樣東西刻意沒有納入 git——`docs/` 底下的報告（`.docx`）與錄影、`image/`、`logo/`、`qrcode/`。這個 GitHub 倉庫不用登入就讀得到，推上去等於公開。提交時指名要加的檔案或資料夾（例如 `git add ReplayCam Tests CLAUDE.md`），不要在根目錄用 `git add -A` 或 `git add .`。
 
 ## 已知問題（還沒修，動到時不要順手改）
 
-完整清單在規格文件 `docs/ReplayCam_重構Prompt.md` 第 10 節。重點：骨架只分析每秒 10 張、沒有平滑處理；肢體打直時用 3D 位置算出來的角度偏小（實測約 5–25°；鏡頭正對動作平面時用 2D 算的較接近）；畫面裡有多人時只分析一個人，而且每張可能挑到不同的人；分析結果頁沒有播放鍵；播放器與分析結果頁的邊距是寫死的數字；資料夾與片段的刪除沒有確認步驟；縮圖沒有快取；設定頁用處理器核心數判斷能否選 120fps；儲存的是「現在往回算 N 秒」而不是延遲畫面上那一段；拍攝頁用螢幕尺寸判斷橫直向。
+規格文件 `docs/ReplayCam_重構Prompt.md` 第 10 節有完整的清單與說明（哪些在 2026-12-24 的重新設計裡修掉了也標在那裡）。還在的：
 
-做匯入功能時新發現、還沒修的：
-
+- 骨架只分析每秒 10 張，快動作的關鍵瞬間會漏掉；沒有平滑處理，曲線有鋸齒
+- 肢體打直時用 3D 位置算出來的角度偏小（實測約 5–25°；鏡頭正對動作平面時用 2D 算的較接近）
+- 畫面裡有多人時只分析一個人，而且每張可能挑到不同的人
 - 一般色彩的影片（包含 App 自己錄的），骨架影片裡重畫過的畫面比原片略亮（最多約 11／255）；沒辨識到人而原樣寫出的畫面則和原片相同，所以這兩種畫面之間有細微的亮度差
-- 兩個刪除的確認選單（當日片段多選後的「刪除」、設定頁的「清除所有片段」），在 iOS 26 上如果連點兩下才跳出來，就會失效：選單留在畫面上，按裡面的「刪除」／「刪除全部」只會關掉選單、什麼都沒刪。只點一下時正常（兩個都在模擬器實測過）。匯入的來源選單就是因為這個問題才改用下拉選單
-- 匯入時沒有進度顯示
-- 分析結果頁在「分析中...」時，關閉鍵幾乎按不到（模擬器 iPhone 17 Pro、iOS 26.4、直向實測）：按鈕的位置大半落在狀態列的範圍裡，點擊被狀態列攔走，只有按鈕最下緣約 8pt 有反應。分析完之後狀態列不見了，按鈕就正常。這是「按鈕位置是寫死的數字、沒有用安全區」那一項的實際後果，重構前就是這樣
+- 匯入時沒有進度顯示，也不能取消（只存在 iCloud 的影片要先下載，可能很久）
+- 首頁寫的「看見 N 秒前的自己」是照設定的幀率算的。如果打開後那顆鏡頭做不到、自動降了幀率，延遲的上限會變長，實際的秒數可能比首頁寫的多（只有設定的延遲超過該幀率上限時才會遇到）

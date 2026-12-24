@@ -134,8 +134,17 @@ final class ClipPlayer: RangePlayback {
     }
 
     func pause() {
-        isPlaying = false
         player.pause()
+        if isPlaying { position = shownTime }
+        isPlaying = false
+    }
+
+    /// The moment whose picture is on screen. `position` can be a picture or two behind:
+    /// while the video plays it is only told every so often how far it has got, and the
+    /// player stops a little after it was asked to.
+    private var shownTime: Double {
+        let time = player.currentTime().seconds
+        return isSeeking || !time.isFinite ? position : time.clamped(to: range)
     }
 
     func togglePlayback() {
@@ -150,7 +159,7 @@ final class ClipPlayer: RangePlayback {
     func step(by count: Int) {
         pause()
         // Aims at the middle of a picture's time, so rounding cannot end up one beside it.
-        let index = (position / frameSeconds + 0.001).rounded(.down) + Double(count)
+        let index = (shownTime / frameSeconds + 0.001).rounded(.down) + Double(count)
         let target = (index + 0.5) * frameSeconds
         guard target > range.lowerBound - frameSeconds / 2, target < range.upperBound + frameSeconds / 2 else { return }
         position = target.clamped(to: range)

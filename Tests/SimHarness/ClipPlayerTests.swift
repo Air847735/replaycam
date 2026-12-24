@@ -218,6 +218,28 @@ func testClipPlayer() async {
         playback.stop()
     } else { check(false, "寫不出 29.97 格的測試影片") }
 
+    // ── 120 pictures per second: the player reports its position only for every second one ──
+    let fast = folder.appendingPathComponent("replay_5.mp4")
+    if (try? await makeNumberedVideo(at: fast, seconds: 2, fps: 120)) != nil {
+        let playback = ClipPlayer(url: fast)
+        playback.start()
+        await wait(upTo: 3) { playback.position > 0.05 }
+        func picture(at time: Double) -> Int { Int((time * 120 + 0.001).rounded(.down)) }
+        var steps: [Int] = []
+        for pause in [130, 97, 141, 113, 126, 104, 137, 119] {
+            playback.play()
+            try? await Task.sleep(for: .milliseconds(pause))
+            playback.pause()
+            try? await Task.sleep(for: .milliseconds(60))       // nobody taps the next button faster
+            let stopped = picture(at: playback.player.currentTime().seconds)
+            playback.step(by: 1)
+            steps.append(picture(at: playback.position) - stopped)
+            await wait(upTo: 1) { abs(playback.player.currentTime().seconds - playback.position) < 0.001 }
+        }
+        check(steps.allSatisfy { $0 == 1 }, "每秒 120 格的影片，播放中按暫停再走一格：剛好是停住那一格的下一格（\(steps)）")
+        playback.stop()
+    } else { check(false, "寫不出 120 格的測試影片") }
+
     // ── Very short, and not a video at all ──
     let short = folder.appendingPathComponent("replay_3.mp4")
     if (try? await makeNumberedVideo(at: short, seconds: 0.3, fps: 30)) != nil {

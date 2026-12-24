@@ -41,7 +41,9 @@ struct SettingsView: View {
                         .listRowBackground(Theme.card)
                 }
                 Section {
-                    fact("版本", version)
+                    NavigationLink("問題回饋") { FeedbackPage() }
+                        .listRowBackground(Theme.card)
+                    fact("版本", Bundle.main.version)
                 } footer: {
                     InstituteLogo().padding(.top, 24)
                 }
@@ -163,14 +165,9 @@ struct SettingsView: View {
         LabeledContent(name) { Text(value).foregroundStyle(Theme.inkSoft) }
             .listRowBackground(Theme.card)
     }
-
-    private var version: String {
-        let info = Bundle.main.infoDictionary
-        return "\(info?["CFBundleShortVersionString"] as? String ?? "-")（\(info?["CFBundleVersion"] as? String ?? "-")）"
-    }
 }
 
-private extension View {
+extension View {
     /// A few words below a setting.
     func noteStyle() -> some View {
         font(.footnote).foregroundStyle(Theme.inkSoft)

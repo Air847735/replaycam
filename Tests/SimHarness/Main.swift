@@ -36,6 +36,7 @@ struct Harness {
             await testExportFailure()
             await testClipSaver()
             await testClipImport()
+            await testFeedback()
         }),
         ("skeleton", {
             await testSkeletonExport()

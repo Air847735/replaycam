@@ -5,7 +5,7 @@ import Foundation
 ///
 /// The key strings and the stored values ("back" / "front") are part of the
 /// user's saved data. Do not rename them: an update would lose the user's settings.
-enum AppSettings {
+nonisolated enum AppSettings {
 
     enum Key {
         static let defaultDelay  = "defaultDelay"

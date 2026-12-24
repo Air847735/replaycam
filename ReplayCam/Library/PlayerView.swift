@@ -14,6 +14,8 @@ struct PlayerView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @State private var controlsVisible = true
+    /// Width of the video divided by its height.
+    @State private var aspect: CGFloat
     @State private var saveState = SaveButtonState.ready
     @State private var saveError: String?
     @State private var showsAnalysis = false
@@ -24,6 +26,7 @@ struct PlayerView: View {
     init(clip: SavedClip) {
         self.clip = clip
         _playback = State(initialValue: ClipPlayer(url: clip.url))
+        _aspect = State(initialValue: (ClipPictures.ready(for: clip.url)?.size ?? .zero).aspect)
     }
 
     var body: some View {
@@ -32,6 +35,7 @@ struct PlayerView: View {
         }
         .onAppear { playback.start() }
         .onDisappear { playback.stop() }
+        .onReceive(playback.$videoSize) { if let size = $0 { aspect = size.aspect } }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { playback.resumeAfterInterruption() }
         }
@@ -52,21 +56,15 @@ struct PlayerView: View {
 
     private func tallLayout(insets: EdgeInsets) -> some View {
         VStack(spacing: 0) {
-            stage
-                .overlay(alignment: .top) {
-                    if controlsVisible {
-                        HStack(spacing: 10) {
-                            closeButton
-                            ClipTitle(clip: clip)
-                            Spacer(minLength: 0)
-                            starButton
-                            moreMenu
-                        }
-                        .padding(.top, insets.top + 8)
-                        .padding(.horizontal, 28)
-                        .transition(.opacity)
-                    }
-                }
+            TallStage(insets: insets, controlsVisible: controlsVisible, aspect: aspect) {
+                stage
+            } left: { areBeside in
+                closeButton
+                ClipTitle(clip: clip, isUnderButton: areBeside)
+            } right: { _ in
+                starButton
+                moreMenu
+            }
             if controlsVisible {
                 VStack(spacing: 10) {
                     VStack(spacing: 6) {
@@ -206,13 +204,14 @@ struct PlayerView: View {
     }
 }
 
-/// Which clip this is, beside the close button. Two short lines, so that the middle of
-/// the picture stays free: that is where the head of a person standing upright is.
+/// Which clip this is, beside or below the close button. Two short lines, so that the
+/// middle of the picture stays free: that is where the head of a person standing upright is.
 private struct ClipTitle: View {
     let clip: SavedClip
+    let isUnderButton: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 1) {
+        VStack(alignment: isUnderButton ? .center : .leading, spacing: 1) {
             Text(ClipGrouping.dayTitle(clip.date)).font(.system(size: 11, weight: .medium)).opacity(0.8)
             Text(clip.date, format: .dateTime.hour().minute()).font(.system(size: 14, weight: .semibold))
         }
@@ -220,9 +219,9 @@ private struct ClipTitle: View {
         .foregroundStyle(.white)
         .lineLimit(1)
         .minimumScaleFactor(0.8)
-        .padding(.horizontal, 14)
-        .frame(height: Theme.touchSize)
-        .background(.ultraThinMaterial, in: Capsule())
+        .padding(.horizontal, isUnderButton ? 4 : 10)
+        .frame(height: isUnderButton ? nil : Theme.touchSize)
+        .background { if !isUnderButton { Capsule().fill(.ultraThinMaterial) } }
         .accessibilityElement(children: .combine)
     }
 }

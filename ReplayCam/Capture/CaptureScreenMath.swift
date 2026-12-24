@@ -82,23 +82,26 @@ nonisolated enum CaptureScreenMath {
 
     /// How much the live window can be pinched smaller or larger.
     static let previewScaleRange: ClosedRange<CGFloat> = 0.8...3.0
-    /// The centre of the live window stays this far from every edge.
-    static let previewEdgeMargin: CGFloat = 80
+    /// The live window stays this far from the edges of the area it can be moved in.
+    static let previewEdgeMargin: CGFloat = 8
 
-    /// Where the live window sits until the user drags it: at the upper right of the
-    /// picture, clear of the buttons and of the ground the athlete stands on.
-    static func defaultPreviewPosition(in size: CGSize) -> CGPoint {
-        size.width > size.height
-            ? CGPoint(x: size.width * 0.695, y: size.height * 0.2)
-            : CGPoint(x: size.width * 0.85, y: size.height * 0.28)
+    /// Where the centre of the live window is until the user drags it. Upright: at the
+    /// right edge, where it covers least of the picture, below the two round buttons.
+    /// Wide: at the upper right of the picture.
+    static func defaultPreviewPosition(window: CGSize, screen: CGSize, area: CGRect) -> CGPoint {
+        screen.width > screen.height
+            ? CGPoint(x: screen.width * 0.695, y: screen.height * 0.2)
+            : CGPoint(x: area.maxX - previewEdgeMargin - window.width / 2, y: area.minY + 118 + window.height / 2)
     }
 
-    /// Keeps the centre of the live window on screen.
-    static func clampPreviewPosition(_ point: CGPoint, in size: CGSize) -> CGPoint {
-        CGPoint(
-            x: min(max(point.x, previewEdgeMargin), size.width  - previewEdgeMargin),
-            y: min(max(point.y, previewEdgeMargin), size.height - previewEdgeMargin)
-        )
+    /// Keeps the whole live window inside `area` — in the middle if it is larger than that.
+    static func clampPreviewPosition(_ point: CGPoint, window: CGSize, in area: CGRect) -> CGPoint {
+        func inside(_ value: CGFloat, _ low: CGFloat, _ high: CGFloat) -> CGFloat {
+            low < high ? value.clamped(to: low...high) : (low + high) / 2
+        }
+        let x = window.width / 2 + previewEdgeMargin, y = window.height / 2 + previewEdgeMargin
+        return CGPoint(x: inside(point.x, area.minX + x, area.maxX - x),
+                       y: inside(point.y, area.minY + y, area.maxY - y))
     }
 
     /// Size of the live window before pinching: upright for a portrait picture,

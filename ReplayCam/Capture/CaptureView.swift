@@ -25,7 +25,7 @@ struct CaptureView: View {
         VideoScreen(controlsVisible: controlsVisible) { isWide, size, insets in
             if isWide { wideLayout(insets: insets) } else { tallLayout(width: size.width, insets: insets) }
             if camera.replay == nil {
-                LivePreviewWindow(live: camera.livePicture, isMirrored: isMirrored, containerSize: size, place: $livePlace)
+                LivePreviewWindow(live: camera.livePicture, isMirrored: isMirrored, screen: size, insets: insets, place: $livePlace)
                     .transition(.opacity)
             }
         }
@@ -73,15 +73,21 @@ struct CaptureView: View {
 
     private func tallLayout(width: CGFloat, insets: EdgeInsets) -> some View {
         VStack(spacing: 0) {
-            stage
-                .overlay(alignment: .top) {
-                    VStack(spacing: 10) {
-                        if controlsVisible { topBar }
-                        fpsNotice
-                    }
-                    .padding(.top, insets.top + 8)
-                    .padding(.horizontal, 28)
+            TallStage(insets: insets, controlsVisible: controlsVisible, aspect: 9 / 16) {
+                stage
+            } left: { _ in
+                backButton
+            } right: { areBeside in
+                if camera.replay == nil {
+                    mirrorButton
+                    cameraButton
+                } else {
+                    StillRecording(isNarrow: areBeside)
                 }
+            }
+            .overlay(alignment: .top) {
+                fpsNotice.padding(.top, insets.top + Theme.touchSize + 20)
+            }
 
             if controlsVisible {
                 VStack(spacing: 10) {
@@ -177,29 +183,6 @@ struct CaptureView: View {
 
     // MARK: - Controls shared by both layouts
 
-    private var topBar: some View {
-        HStack(spacing: 10) {
-            backButton
-            Spacer()
-            if camera.replay == nil {
-                mirrorButton
-                cameraButton
-            } else {
-                HStack(spacing: 6) {
-                    Circle().fill(Theme.live).frame(width: 8, height: 8)
-                    Text("相機持續錄影中")
-                }
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.white)
-                .padding(.horizontal, 14).frame(height: 32)
-                .background(.ultraThinMaterial, in: Capsule())
-                .accessibilityElement(children: .combine)
-            }
-        }
-        .frame(height: Theme.touchSize)
-        .transition(.opacity)
-    }
-
     /// One level up: from the replay to the delayed picture, from there to the page before.
     private var backButton: some View {
         RoundIconButton(icon: camera.replay == nil ? "chevron.left" : "xmark",
@@ -267,5 +250,27 @@ struct CaptureView: View {
         // What a replay shows stays available even when the camera has stopped.
         CaptureScreenMath.saveButtonState(bufferFrameCount: camera.replay?.frames.count ?? camera.bufferFrameCount,
                                           isSaving: camera.isSaving, justSaved: camera.showSuccess)
+    }
+}
+
+/// Shown during a replay: the camera has not stopped.
+private struct StillRecording: View {
+    let isNarrow: Bool
+
+    var body: some View {
+        let layout = isNarrow ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 6))
+        layout {
+            Circle().fill(Theme.live).frame(width: 8, height: 8)
+            Text(isNarrow ? "仍在\n錄影" : "仍在錄影")
+        }
+        .font(.system(size: 13, weight: .semibold))
+        .foregroundStyle(.white)
+        .padding(.horizontal, isNarrow ? 0 : 12)
+        .frame(minHeight: isNarrow ? nil : Theme.touchSize)
+        .background { if !isNarrow { Capsule().fill(.ultraThinMaterial).frame(height: 32) } }
+        .padding(.top, isNarrow ? 10 : 0)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("相機仍在錄影")
+        .transition(.opacity)
     }
 }

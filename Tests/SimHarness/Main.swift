@@ -16,6 +16,7 @@ struct Harness {
             testFrameBuffer()
             testClipGrouping()
             testCaptureScreenMath()
+            testStageCorners()
             testFrameTiming()
             testRangeStrip()
             testReplayMath()

@@ -22,13 +22,6 @@ struct VideoScreen<Content: View>: View {
             ZStack {
                 Color.black
                 content(size.width > size.height, size, insets)
-                if controlsVisible {
-                    // The clock and the battery stay readable on a bright picture.
-                    LinearGradient(colors: [.black.opacity(0.4), .clear], startPoint: .top, endPoint: .bottom)
-                        .frame(height: insets.top)
-                        .frame(maxHeight: .infinity, alignment: .top)
-                        .allowsHitTesting(false)
-                }
             }
             .frame(width: size.width, height: size.height)
             .ignoresSafeArea()
@@ -40,6 +33,47 @@ struct VideoScreen<Content: View>: View {
         .environment(\.colorScheme, .dark)
         .statusBarHidden(!controlsVisible)
         .persistentSystemOverlays(controlsVisible ? .automatic : .hidden)
+    }
+}
+
+/// The picture of an upright video screen with the page's buttons at its upper corners,
+/// or beside it where there is room (see `StageCorners`).
+///
+/// It begins below the notch or the island: just there is the head of somebody who fills
+/// the picture. Once the controls are hidden, the picture has the whole screen.
+struct TallStage<Picture: View, Left: View, Right: View>: View {
+    let insets: EdgeInsets
+    let controlsVisible: Bool
+    /// Width of the picture divided by its height.
+    let aspect: CGFloat
+    @ViewBuilder let picture: Picture
+    /// The buttons are told whether they stand one above the other, beside the picture.
+    @ViewBuilder let left: (_ areBeside: Bool) -> Left
+    @ViewBuilder let right: (_ areBeside: Bool) -> Right
+
+    var body: some View {
+        picture
+            .overlay {
+                if controlsVisible {
+                    GeometryReader { geo in
+                        buttons(StageCorners(stage: geo.size, aspect: aspect, buttonSize: Theme.touchSize))
+                    }
+                    .transition(.opacity)
+                }
+            }
+            .padding(.top, controlsVisible ? insets.top : 0)
+    }
+
+    private func buttons(_ corners: StageCorners) -> some View {
+        let layout = corners.areBeside ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 8))
+        let width = corners.areBeside ? corners.black : nil
+        return HStack(alignment: .top, spacing: 0) {
+            layout { left(corners.areBeside) }.frame(width: width)
+            Spacer(minLength: 0)
+            layout { right(corners.areBeside) }.frame(width: width)
+        }
+        .padding(.top, StageCorners.gap)
+        .padding(.horizontal, corners.areBeside ? 0 : corners.margin)
     }
 }
 
@@ -70,7 +104,11 @@ private struct WindowInsetsReader: UIViewRepresentable {
         view.report = { found in
             let found = EdgeInsets(top: found.top, leading: found.left, bottom: found.bottom, trailing: found.right)
             // Not in the middle of a layout pass.
-            DispatchQueue.main.async { if insets != found { insets = found } }
+            DispatchQueue.main.async {
+                if insets == nil { insets = found }
+                // The status bar of a phone without a notch comes and goes with the controls.
+                else if insets != found { withAnimation(Theme.modeChange) { insets = found } }
+            }
         }
         return view
     }

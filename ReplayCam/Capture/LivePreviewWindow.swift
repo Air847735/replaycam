@@ -12,8 +12,8 @@ struct LivePreviewWindow: View {
 
     @ObservedObject var live: CameraPicture
     let isMirrored: Bool
-    /// Size of the area the window can be moved around in.
-    let containerSize: CGSize
+    let screen: CGSize
+    let insets: EdgeInsets
     @Binding var place: Place
 
     @GestureState private var dragged: CGSize = .zero
@@ -25,16 +25,22 @@ struct LivePreviewWindow: View {
     }
 
     private func window(_ image: UIImage) -> some View {
-        let center = place.center ?? CaptureScreenMath.defaultPreviewPosition(in: containerSize)
         let scale = (place.scale * pinched).clamped(to: CaptureScreenMath.previewScaleRange)
         let base = CaptureScreenMath.previewBaseSize(imageSize: image.size)
+        let size = CGSize(width: base.width * scale, height: base.height * scale)
+        let center = place.center ?? CaptureScreenMath.defaultPreviewPosition(window: base, screen: screen, area: area)
 
-        return picture(image, size: CGSize(width: base.width * scale, height: base.height * scale))
-            .position(moved(center, by: dragged))
+        func moved(by distance: CGSize) -> CGPoint {
+            CaptureScreenMath.clampPreviewPosition(
+                CGPoint(x: center.x + distance.width, y: center.y + distance.height), window: size, in: area)
+        }
+
+        return picture(image, size: size)
+            .position(moved(by: dragged))
             .gesture(
                 DragGesture()
                     .updating($dragged) { value, state, _ in state = value.translation }
-                    .onEnded { value in place.center = moved(center, by: value.translation) }
+                    .onEnded { value in place.center = moved(by: value.translation) }
                     .simultaneously(with:
                         MagnifyGesture()
                             .updating($pinched) { value, state, _ in state = value.magnification }
@@ -44,16 +50,16 @@ struct LivePreviewWindow: View {
                             }
                     )
             )
-            .onChange(of: containerSize) { _, newSize in
-                if let center = place.center {
-                    place.center = CaptureScreenMath.clampPreviewPosition(center, in: newSize)
-                }
+            .onChange(of: area) {
+                if place.center != nil { place.center = moved(by: .zero) }
             }
     }
 
-    private func moved(_ center: CGPoint, by distance: CGSize) -> CGPoint {
-        CaptureScreenMath.clampPreviewPosition(
-            CGPoint(x: center.x + distance.width, y: center.y + distance.height), in: containerSize)
+    /// Where the window can be moved around: everywhere but under the notch and the like.
+    private var area: CGRect {
+        CGRect(x: insets.leading, y: insets.top,
+               width: screen.width - insets.leading - insets.trailing,
+               height: screen.height - insets.top - insets.bottom)
     }
 
     private func picture(_ image: UIImage, size: CGSize) -> some View {

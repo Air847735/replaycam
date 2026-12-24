@@ -12,6 +12,8 @@ struct PoseAnalysisResultView: View {
     @StateObject private var analysis = PoseAnalysis()
     @StateObject private var export = SkeletonExport()
     @State private var controlsVisible = true
+    /// Width of the video divided by its height.
+    @State private var aspect: CGFloat
     /// The joint shown with its curves; nil: the table of all joints.
     @State private var openedJoint: JointPair?
     @Environment(\.dismiss) private var dismiss
@@ -20,6 +22,7 @@ struct PoseAnalysisResultView: View {
     init(clip: SavedClip) {
         self.clip = clip
         _playback = State(initialValue: ClipPlayer(url: clip.url))
+        _aspect = State(initialValue: (ClipPictures.ready(for: clip.url)?.size ?? .zero).aspect)
     }
 
     var body: some View {
@@ -29,6 +32,7 @@ struct PoseAnalysisResultView: View {
         // The film strip is there from the beginning; the video waits for the analysis.
         .onAppear { playback.start(playing: false) }
         .onDisappear { playback.stop() }
+        .onReceive(playback.$videoSize) { if let size = $0 { aspect = size.aspect } }
         .task {
             await analysis.run(on: clip.url)
             // Closed while the analysis ran: now nothing may start to play — an imported
@@ -51,15 +55,13 @@ struct PoseAnalysisResultView: View {
 
     private func tallLayout(size: CGSize, insets: EdgeInsets) -> some View {
         VStack(spacing: 0) {
-            stage
-                .overlay(alignment: .topLeading) {
-                    if controlsVisible {
-                        closeButton
-                            .padding(.top, insets.top + 8)
-                            .padding(.leading, 28)
-                            .transition(.opacity)
-                    }
-                }
+            TallStage(insets: insets, controlsVisible: controlsVisible, aspect: aspect) {
+                stage
+            } left: { _ in
+                closeButton
+            } right: { _ in
+                EmptyView()
+            }
             if controlsVisible {
                 VStack(spacing: 10) {
                     VStack(spacing: 6) {

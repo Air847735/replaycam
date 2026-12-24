@@ -67,19 +67,49 @@ func testCaptureScreenMath() {
           && !SaveButtonState.preparing.isEnabled && !SaveButtonState.saving.isEnabled, "準備中與儲存中按不下去，剛存好可以再按")
 
     // ── Live window ──
+    let small = CGSize(width: 90, height: 160), wide = CGSize(width: 160, height: 100)
     let portrait = CGSize(width: 400, height: 800), landscape = CGSize(width: 800, height: 400)
+    // The screen without the notch and the home indicator.
+    let upright = CGRect(x: 0, y: 60, width: 400, height: 700), lying = CGRect(x: 60, y: 0, width: 680, height: 380)
     func near(_ a: CGPoint, _ x: CGFloat, _ y: CGFloat) -> Bool { abs(a.x - x) < 0.001 && abs(a.y - y) < 0.001 }
-    check(near(M.defaultPreviewPosition(in: portrait), 340, 224) && near(M.defaultPreviewPosition(in: landscape), 556, 80),
-          "小視窗預設在畫面右上，不擋到人的腳")
-    check(M.clampPreviewPosition(CGPoint(x: 200, y: 300), in: portrait) == CGPoint(x: 200, y: 300), "在畫面內的位置不變")
-    check(M.clampPreviewPosition(CGPoint(x: -50, y: 10), in: portrait) == CGPoint(x: 80, y: 80)
-          && M.clampPreviewPosition(CGPoint(x: 999, y: 999), in: portrait) == CGPoint(x: 320, y: 720),
-          "拖出畫面時拉回，中心點離邊緣至少 80")
-    check(M.clampPreviewPosition(CGPoint(x: 340, y: 480), in: landscape) == CGPoint(x: 340, y: 320),
+    check(near(M.defaultPreviewPosition(window: small, screen: portrait, area: upright), 347, 258),
+          "小視窗預設貼著右邊、在兩顆按鈕下面")
+    check(near(M.defaultPreviewPosition(window: wide, screen: landscape, area: lying), 556, 80), "橫向時預設在畫面右上")
+    check(near(M.clampPreviewPosition(CGPoint(x: 200, y: 300), window: small, in: upright), 200, 300), "在畫面內的位置不變")
+    check(near(M.clampPreviewPosition(CGPoint(x: -50, y: 10), window: small, in: upright), 53, 148)
+          && near(M.clampPreviewPosition(CGPoint(x: 999, y: 999), window: small, in: upright), 347, 672),
+          "拖出畫面時拉回：整個小視窗都看得到，也不會躲到動態島底下")
+    check(near(M.clampPreviewPosition(CGPoint(x: 347, y: 672), window: CGSize(width: 270, height: 480), in: upright), 257, 512),
+          "放大後仍然整個看得到")
+    check(near(M.clampPreviewPosition(CGPoint(x: 340, y: 480), window: wide, in: lying), 340, 322),
           "轉成橫向後原位置超出畫面，會被拉回")
+    check(near(M.clampPreviewPosition(CGPoint(x: 10, y: 10), window: CGSize(width: 480, height: 300), in: upright), 200, 218),
+          "放大到比畫面還寬時放在中間")
     check(M.previewBaseSize(imageSize: nil) == CGSize(width: 160, height: 100)
           && M.previewBaseSize(imageSize: CGSize(width: 338, height: 600)) == CGSize(width: 90, height: 160)
           && M.previewBaseSize(imageSize: CGSize(width: 600, height: 338)) == CGSize(width: 160, height: 100),
           "小視窗形狀跟著畫面方向：直式 90×160、橫式或還沒有畫面 160×100")
     check(M.previewScaleRange == 0.8...3.0, "小視窗可縮放 0.8～3 倍")
+}
+
+/// Where the round buttons of an upright video screen go. The stages are what the real
+/// pages leave for the picture on these devices.
+func testStageCorners() {
+    print("\n— 影片頁面的按鈕：放在影片旁邊，還是影片的角落 —")
+    let upright: CGFloat = 9.0 / 16
+    func corners(_ width: CGFloat, _ height: CGFloat, _ aspect: CGFloat) -> StageCorners {
+        StageCorners(stage: CGSize(width: width, height: height), aspect: aspect, buttonSize: 44)
+    }
+    let phone = corners(402, 578, upright), small = corners(375, 433, upright), pad = corners(744, 870, upright)
+    check(!phone.areBeside && abs(phone.black - 38.4) < 0.1 && abs(phone.margin - 46.4) < 0.1,
+          "一般 iPhone：影片兩旁的黑邊放不下按鈕，放在影片的角落、離影片邊緣 8")
+    check(small.areBeside && pad.areBeside, "小手機和 iPad：黑邊夠寬，按鈕放在黑邊上，不蓋到影片")
+    let film = corners(402, 578, 16.0 / 9)
+    check(!film.areBeside && film.black == 0 && film.margin == 16, "橫的影片：左右沒有黑邊，按鈕離螢幕邊緣 16")
+    let straddling = stride(from: CGFloat(200), through: 900, by: 1).filter { height in
+        let found = corners(402, height, upright)
+        return found.areBeside ? found.black < 44 + 16 : found.margin < found.black + 8
+    }
+    check(straddling.isEmpty, "不管影片多高，按鈕都不會一半在影片上、一半在黑邊上")
+    check(CGSize(width: 1080, height: 1920).aspect == 0.5625 && CGSize.zero.aspect == 0.5625, "還不知道影片尺寸時，當成直的影片")
 }

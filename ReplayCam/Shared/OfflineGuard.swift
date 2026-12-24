@@ -2,10 +2,11 @@ import Foundation
 import ObjectiveC
 
 // MediaPipe (the pose model's library) is built by Google with usage reporting
-// switched on: when a model is loaded it posts the app's id and version, the iOS
-// version and timing counters to https://play.googleapis.com/log. Its public API
-// has no switch for this — only a build of MediaPipe from source leaves it out —
-// and the app itself has no business on the network at all.
+// switched on: every time a model has been used (when it is let go of, and once a
+// minute while it stays in use) it posts the app's id and version, the iOS version
+// and usage counters to https://play.googleapis.com/log. Its public API has no
+// switch for this — only a build of MediaPipe from source leaves it out — and the
+// app itself has no business on the network at all.
 
 /// Stops that report inside the app: a request to one of the hosts in
 /// `refuses(host:)` fails at once, the way it would on a phone with no connection,

@@ -191,12 +191,17 @@ ReplayCamApp → RootView → HomeView
 
 - Swift Package `https://github.com/google-ai-edge/mediapipe`，固定在 `1.5.0`（專案裡設的是 `exactVersion`），用到的產品是 `MediaPipeTasksVision`。這個套件發版很頻繁、常有不相容的改動，要升版時先跑完整測試
 - 內容是 Google 編譯好的 5 個框架（真機版合計約 28 MB），只有 arm64 的版本（真機、模擬器、macOS），沒有 Intel Mac 的模擬器版，也沒有 visionOS 版。第一次開啟專案時 Xcode 會自動下載（套件本體約 1 GB）
-- **分析完全在手機上做，App 不把任何資料送到網路上。** 但 Google 編譯好的 MediaPipe 內建「使用統計回報」：每次載入模型（也就是每次開始分析）時，它會想把 App 的識別碼與版本、iOS 版本、做的是哪一種分析、處理了幾張與花多久，送到 `https://play.googleapis.com/log`（不含影片或畫面；不擋的話實測每次送出約 2 KB）。公開的 API 沒有關閉的選項：MediaPipe 的公開原始碼裡這個回報是空的（`tasks_dummy_logger.h`），只有 Google 編譯的版本才會真的送。App 本身沒有任何網路功能，所以用兩道把它擋在手機裡：
+- **分析完全在手機上做，App 不把任何資料送到網路上。** 但 Google 編譯好的 MediaPipe 內建「使用統計回報」：每做一次分析，它會想把 App 的識別碼與版本、iOS 版本、做的是哪一種分析、處理了幾張與花多久，送到 `https://play.googleapis.com/log`（不含影片或畫面；不擋的話實測每次在網路上送出約 2 KB，其中回報本身約 210 位元組）。實測是在分析結束、放掉模型的時候送；一次分析超過 60 秒的話，在第 60 秒先送一次。公開的 API 沒有關閉的選項：MediaPipe 的公開原始碼裡這個回報是空的（`tasks_dummy_logger.h`），只有 Google 編譯的版本才會真的送。App 本身沒有任何網路功能，所以用兩道把它擋在手機裡：
   - 第一道 `Shared/OfflineGuard`：連到 `googleapis.com`（含底下所有主機）的請求在 App 內直接失敗，結果和手機沒有網路時一樣（錯誤 -1009），不查網址、不開連線。App 一啟動就裝上（`ReplayCamApp`），`PoseDetector` 載入模型之前再確認一次（測試程式不經過 App 的入口）。做法是把系統「發出連線設定」的兩個方法（一般的、暫時性的）各包一層，讓每一個連線設定第一個問的都是 `RefusedRequest`。MediaPipe 用的是它自己建立的暫時性連線，不這樣攔不到
   - 第二道 `Info.plist` 的 `NSAppTransportSecurity` → `NSPinnedDomains`：規定 `googleapis.com` 的憑證指紋必須「全部是 0」，沒有任何憑證會符合，所以就算有請求繞過第一道，系統也會在送出任何資料之前中止連線（錯誤 -1200）。只靠這一道的話，手機還是會先和 Google 的主機握手（對方知道有裝置連上來，但收不到任何內容），所以才需要第一道
   - **兩道都不要拿掉。** 實測（模擬器，2026-12-24，看系統的網路紀錄）：兩道都在時，分析期間 App 沒有建立任何連線，MediaPipe 的請求 1 毫秒內就失敗；只有第二道時，連線在驗證憑證時被中止，送出 0 位元組；都沒有時，每次分析送出約 2 KB
-  - 被擋下來不影響分析：MediaPipe 每次載入模型試一次，失敗就算了，不會重試，也不會印出錯誤
+  - 被擋下來不影響分析（2026-12-24 實測）：每次分析它只試一次，失敗就算了——不重試、不累積（每次要送的大小都一樣）、不印錯誤。同一個模型連續分析 150 秒（一萬三千多張）只試了 1 次；連續做 60 次分析試了 60 次；兩種情況記憶體用量都持平，每一張都照常辨識
   - MediaPipe 自己的隱私權清單（打包進 App 之後是 `MediaPipeTasks_MediaPipeTasksLinker.bundle/PrivacyInfo.xcprivacy`）仍然寫著它收集「效能資料」與「其他診斷資料」（用途為分析、不連結身分、不用於追蹤），Xcode 產生的隱私權報告也會照這個列出來。實際上資料送不出去；上架時 App Store 的隱私權標示要怎麼填，由負責上架的人決定
+  - Google 對這件事的說法（2026-12-24 查的）：
+    - [MediaPipe Tasks Privacy Notice](https://developers.google.com/edge/mediapipe/solutions/privacy)（2026-06-05 版）與 [MediaPipe APIs Terms of Service](https://developers.google.com/edge/mediapipe/legal/tos)（2026-04-07 版）都寫：輸入的影像不會送到 Google，但程式庫會送出效能與使用情形的統計；有送的話，App 的開發者要依當地法律負責取得使用者的同意。兩份都沒有提供關閉的方法，也沒有禁止阻擋的條文
+    - MediaPipe 的維護者在官方的問題討論（[google-ai-edge/mediapipe#6291](https://github.com/google-ai-edge/mediapipe/issues/6291)，2026-07-06 的回覆）說：不會提供關閉的開關；不想送的話，可以自己從原始碼編譯，或擋掉那個主機。App 用的是後者
+    - 上面那份條款另外引用 Google 的[通用 API 條款](https://developers.google.com/terms)，其中 3a 有一句「不得干擾 Google 對 API 使用情形的監測」。它沒有提到程式庫的使用統計，適不適用於這裡，條文本身沒有答案。對這一點有疑慮時，改成自己從原始碼編譯 MediaPipe（公開原始碼裡沒有回報功能），就不存在「擋」這件事
+    - 條款也寫程式庫「可能不定期連回 Google 取得修正、新模型、硬體相容資訊」。1.5.0 打包進 App 的五個框架裡，只找得到 `https://play.googleapis.com/log` 這一個連線位址，實測也只有這一種連線
   - **升級 MediaPipe 時要重新確認**：新版可能換主機或換送法。測試裡有一項是「實際執行 MediaPipe，它要送的回報有被攔到」，攔不到就會失敗；另外照「測試」一節最後的方法，重新看一次系統的網路紀錄
 - 來源、版本、授權記在 `THIRD_PARTY_NOTICES.md`；換模型檔或升版時要一起更新
 

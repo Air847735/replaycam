@@ -32,21 +32,28 @@ func testOfflineGuard() async {
           && !OfflineGuard.refuses(host: ""), "其他主機不擋（名字只是長得像的也不擋）")
 
     // ── The real library ──
-    // Nothing in the tests has asked for the report host yet, so every request
-    // counted here was made by MediaPipe itself.
+    // MediaPipe sends its report when a model is let go of (or after a minute of
+    // use), so the detector is released before the report is looked for. Nothing in
+    // the tests asks for the report host themselves until further down, so every
+    // request counted here was made by MediaPipe.
     guard let modelPath = ProcessInfo.processInfo.environment["REPLAYCAM_POSE_MODEL"],
           FileManager.default.fileExists(atPath: modelPath) else {
         check(false, "找得到模型檔（run.sh 用 REPLAYCAM_POSE_MODEL 指給測試）"); return
     }
-    let detector = PoseDetector(modelPath: modelPath)
-    check(OfflineGuard.isInstalled, "載入骨架模型之前，阻擋就已經裝好")
     let size = CGSize(width: 720, height: 1280)
-    let poses = detector.detect(in: DrawnFigure.standing(centreX: 0.5, top: 0.12, height: 0.74, pictureSize: size).image(size: size))
+    let picture = DrawnFigure.standing(centreX: 0.5, top: 0.12, height: 0.74, pictureSize: size).image(size: size)
+    let before = stopped()
+    var poses: [PoseResult] = []
+    do {
+        let detector = PoseDetector(modelPath: modelPath)
+        check(OfflineGuard.isInstalled, "載入骨架模型之前，阻擋就已經裝好")
+        poses = detector.detect(in: picture)
+    }
     let waitStarted = Date()
-    while stopped() == 0 && Date().timeIntervalSince(waitStarted) < 10 {
+    while stopped() == before && Date().timeIntervalSince(waitStarted) < 10 {
         try? await Task.sleep(for: .milliseconds(100))
     }
-    check(stopped() > 0, "MediaPipe 要送給 Google 的使用統計被攔下來了（攔到 \(stopped()) 筆；全部攔到的：\(OfflineGuard.stoppedRequests)）")
+    check(stopped() > before, "這一次分析結束時，MediaPipe 要送給 Google 的使用統計被攔下來了（這次 \(stopped() - before) 筆；到目前為止攔到的：\(OfflineGuard.stoppedRequests)）")
     check(poses.count == 1, "統計送不出去，不影響分析：照樣辨識出畫面裡的人")
 
     // ── Every kind of session ──

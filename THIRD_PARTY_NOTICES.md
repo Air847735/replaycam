@@ -12,7 +12,7 @@ ReplayCam 只用到一個第三方套件：Google 的 MediaPipe，用來做骨�
 | 形式 | Google 編譯好的框架：MediaPipeTasksCommon、MediaPipeTasksRuntime、MediaPipeTasksGpuRuntime、MediaPipeTasksGraphRuntime、MediaPipeTasksVision |
 | 授權 | Apache License 2.0（<https://www.apache.org/licenses/LICENSE-2.0>） |
 
-Google 編譯好的這些框架內建使用統計回報（每次載入模型時送往 `play.googleapis.com`）。ReplayCam 把這個回報擋在手機裡，不會送出；做法與驗證方式見 `CLAUDE.md`「第三方套件：MediaPipe」。
+Google 編譯好的這些框架內建使用統計回報（每做一次分析就送往 `play.googleapis.com`）。ReplayCam 把這個回報擋在手機裡，不會送出；做法與驗證方式見 `CLAUDE.md`「第三方套件：MediaPipe」。
 
 ## 骨架模型 `pose_landmarker_full.task`
 

@@ -144,7 +144,8 @@ struct CaptureView: View {
                 }
 
                 stage
-                    .overlay(alignment: .top) { fpsNotice.padding(.top, 8) }
+                    // On the left: the live window is at the upper right.
+                    .overlay(alignment: .topLeading) { fpsNotice.padding(8) }
 
                 if controlsVisible {
                     VStack(spacing: 10) {
@@ -222,7 +223,8 @@ struct CaptureView: View {
                 .transition(.opacity)
                 .task {
                     try? await Task.sleep(for: .seconds(5))
-                    withAnimation { camera.fpsNotice = nil }
+                    // Cancelled when the phone is turned: the notice goes on in the other layout.
+                    if !Task.isCancelled { withAnimation { camera.fpsNotice = nil } }
                 }
         }
     }

@@ -124,9 +124,9 @@ struct SettingsView: View {
 
     private var frameRateNote: String {
         let use = switch recordingFPS {
-        case 120: "適合揮棒、起跳這類很快的動作，手機比較容易發熱。"
+        case 120: "適合揮棒、起跳這類很快的動作，裝置比較容易發熱。"
         case 60:  "適合較快的動作。"
-        default:  "適合一般動作，手機的負擔最小。"
+        default:  "適合一般動作，裝置的負擔最小。"
         }
         let isFront = defaultCamera == AppSettings.Camera.front
         let formats = isFront ? frontFormats : backFormats

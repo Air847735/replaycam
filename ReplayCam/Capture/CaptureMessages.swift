@@ -29,7 +29,7 @@ nonisolated enum CaptureMessages {
         case .videoDeviceNotAvailableInBackground:               return "App 在背景時相機會暫停"
         case .videoDeviceInUseByAnotherClient:                   return "相機正被其他 App 使用"
         case .videoDeviceNotAvailableWithMultipleForegroundApps: return "分割畫面時無法使用相機"
-        case .videoDeviceNotAvailableDueToSystemPressure:        return "手機過熱或負載過高，相機已暫停"
+        case .videoDeviceNotAvailableDueToSystemPressure:        return "裝置過熱或負載過高，相機已暫停"
         default:                                                 return "相機暫時無法使用"
         }
     }

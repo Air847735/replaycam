@@ -21,7 +21,7 @@ func testCaptureMessages() {
     check(M.interruption(for: .videoDeviceNotAvailableInBackground) == "App 在背景時相機會暫停"
           && M.interruption(for: .videoDeviceInUseByAnotherClient) == "相機正被其他 App 使用"
           && M.interruption(for: .videoDeviceNotAvailableWithMultipleForegroundApps) == "分割畫面時無法使用相機"
-          && M.interruption(for: .videoDeviceNotAvailableDueToSystemPressure) == "手機過熱或負載過高，相機已暫停",
+          && M.interruption(for: .videoDeviceNotAvailableDueToSystemPressure) == "裝置過熱或負載過高，相機已暫停",
           "相機被系統暫停的四種原因各有說明")
     check(M.interruption(for: nil) == "相機暫時無法使用"
           && M.interruption(for: .audioDeviceInUseByAnotherClient) == "相機暫時無法使用", "其他原因或沒有原因時用通用說明")
@@ -113,7 +113,7 @@ func testCaptureEvents() async {
     camera.handle(.interrupted(reasonCode: 3))
     check(camera.interruptionMessage == "相機正被其他 App 使用", "相機被別的 App 佔用：畫面拿得到原因")
     camera.handle(.interrupted(reasonCode: 5))
-    check(camera.interruptionMessage == "手機過熱或負載過高，相機已暫停", "過熱：原因跟著更新")
+    check(camera.interruptionMessage == "裝置過熱或負載過高，相機已暫停", "過熱：原因跟著更新")
     camera.handle(.interrupted(reasonCode: nil))
     check(camera.interruptionMessage == "相機暫時無法使用", "系統沒說原因：用通用說明")
     camera.handle(.interruptionEnded)

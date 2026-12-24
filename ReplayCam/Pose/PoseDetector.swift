@@ -33,6 +33,10 @@ nonisolated final class PoseDetector {
             landmarker = nil
             return
         }
+        // MediaPipe reports usage to Google as soon as a model is loaded. Make sure
+        // that report cannot leave the phone before MediaPipe gets to run. (The app
+        // already does this when it starts; the tests come in here directly.)
+        OfflineGuard.install()
         var options = PoseLandmarkerOptions()
         options.baseOptions.modelAssetPath = modelPath
         options.runningMode = .image

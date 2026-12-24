@@ -4,6 +4,31 @@
 <dict>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<!--
+	  這個 App 不把任何資料送到網路上。MediaPipe（骨架模型的程式庫）會想把使用統計
+	  送到 play.googleapis.com；下面這一段讓系統拒絕任何連到 googleapis.com 的連線：
+	  它規定對方的憑證指紋必須是「全部是 0」，而沒有任何憑證會是這個指紋，
+	  所以連線在送出任何資料之前就會被系統中止。
+	  這是第二道保險；第一道在 Shared/OfflineGuard.swift。說明見 CLAUDE.md「第三方套件：MediaPipe」。
+	-->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSPinnedDomains</key>
+		<dict>
+			<key>googleapis.com</key>
+			<dict>
+				<key>NSIncludesSubdomains</key>
+				<true/>
+				<key>NSPinnedLeafIdentities</key>
+				<array>
+					<dict>
+						<key>SPKI-SHA256-BASE64</key>
+						<string>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=</string>
+					</dict>
+				</array>
+			</dict>
+		</dict>
+	</dict>
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>

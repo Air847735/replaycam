@@ -137,7 +137,7 @@ struct SettingsView: View {
     }
 
     /// Asking the cameras takes a moment. It needs no permission.
-    nonisolated private static func readFormats() async -> ([CaptureFormatCandidate], [CaptureFormatCandidate]) {
+    @concurrent nonisolated private static func readFormats() async -> ([CaptureFormatCandidate], [CaptureFormatCandidate]) {
         (CaptureFormatCandidate.all(of: .back), CaptureFormatCandidate.all(of: .front))
     }
 

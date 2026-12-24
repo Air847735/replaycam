@@ -77,6 +77,7 @@ nonisolated enum SkeletonVideoExporter {
 
     /// `stretch`: only this part of the clip, in seconds — the pictures seen between
     /// its beginning and its end, the same ones `ClipTrimmer` would take. Nil: all of it.
+    @concurrent
     static func export(url: URL, analyses: [FrameAnalysis], stretch: ClosedRange<Double>? = nil,
                        progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
         let asset = AVURLAsset(url: url)

@@ -25,6 +25,7 @@ nonisolated enum ClipTrimmer {
     ///
     /// The new clip is listed right next to the original: same day, one second later.
     /// It counts as imported if the original does. If anything fails, no file is left.
+    @concurrent
     static func save(_ stretch: ClosedRange<Double>, of clip: SavedClip,
                      into directory: URL = ClipStore.clipsDirectory, now: Date = Date()) async throws -> SavedClip {
         let asset = AVURLAsset(url: clip.url)

@@ -4,17 +4,20 @@ import SwiftUI
 struct FolderCard: View {
     let folder: ClipFolder
     @ObservedObject private var store = ClipStore.shared
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Image(systemName: "folder.fill").font(.system(size: 22)).foregroundStyle(Theme.tint)
             VStack(alignment: .leading, spacing: 1) {
-                Text(folder.name).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(1)
-                Text(contents).font(.caption).foregroundStyle(Theme.inkSoft).lineLimit(1)
+                Text(folder.name).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
+                Text(contents).font(.caption).foregroundStyle(Theme.inkSoft)
             }
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
         }
         .padding(12)
-        .frame(width: 138, alignment: .leading)
+        .frame(width: textSize.isAccessibilitySize ? 220 : 138, alignment: .leading)
         .pageCard(cornerRadius: 16)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("資料夾，\(folder.name)，\(contents)")
@@ -32,16 +35,17 @@ struct NewFolderCard: View {
     /// No folders yet: a flat card that takes little room.
     let isAlone: Bool
     let title: String
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         let layout = isAlone ? AnyLayout(HStackLayout(spacing: 10)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
         layout {
             Image(systemName: "folder.badge.plus").font(.system(size: isAlone ? 18 : 22))
-            Text(title).font(.subheadline.weight(.semibold)).lineLimit(1)
+            Text(title).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.75)
         }
         .foregroundStyle(Theme.tint)
         .padding(12)
-        .frame(width: isAlone ? nil : 128, alignment: .leading)
+        .frame(width: isAlone ? nil : textSize.isAccessibilitySize ? 220 : 128, alignment: .leading)
         .frame(maxHeight: isAlone ? nil : .infinity, alignment: .leading)
         .overlay(RoundedRectangle(cornerRadius: 16)
             .strokeBorder(Theme.tint.opacity(0.5), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])))

@@ -183,21 +183,25 @@ func testPipeline() async {
           "回放的畫面就是播放位置那一刻的內容")
     let library = ClipStore.clipsDirectory
     func clipNames() -> Set<String> { Set((try? FileManager.default.contentsOfDirectory(atPath: library.path)) ?? []) }
-    let namesBefore = clipNames()
-    camera.saveReplayRange()
-    check(camera.isSaving, "按「儲存這一段」後進入儲存中")
-    for _ in 0..<100 where camera.isSaving { await wait(0.1) }
-    check(camera.showSuccess && camera.saveError == nil && camera.replay === replay, "存好後仍停在回放，可以再選別段")
-    if let name = clipNames().subtracting(namesBefore).first {
+    /// Saves, then says how long the new clip is and what is on its first and last picture. Deletes it again.
+    func saved(_ save: () -> Void) async -> (duration: Double, first: Double, last: Double)? {
+        let before = clipNames()
+        save()
+        for _ in 0..<100 where camera.isSaving { await wait(0.1) }
+        guard let name = clipNames().subtracting(before).first else { return nil }
         let url = library.appendingPathComponent(name)
-        if let (samples, duration, _) = try? await readSamples(url: url) {
-            let first = samples.first?.barProgress.map { $0 * barPeriod }, last = samples.last?.barProgress.map { $0 * barPeriod }
-            check(abs(duration - 1.5) < 0.1, "存下來的長度就是選的 1.5 秒（實得 \(fmt(duration))）")
-            check(first.map { abs(wrappedDiff($0, newest - 1.5)) < 0.08 } ?? false
-                  && last.map { abs(wrappedDiff($0, newest)) < 0.08 } ?? false, "存下來的開頭與結尾就是選的那兩個時間點")
-        } else { check(false, "存下來的片段可以讀取") }
-        try? FileManager.default.removeItem(at: url)
-    } else { check(false, "片段庫多了選的那一段") }
+        defer { try? FileManager.default.removeItem(at: url) }
+        guard let (samples, duration, _) = try? await readSamples(url: url),
+              let first = samples.first?.barProgress, let last = samples.last?.barProgress else { return nil }
+        return (duration, first * barPeriod, last * barPeriod)
+    }
+    let chosen = await saved { camera.saveReplayRange(); check(camera.isSaving, "按「儲存這一段」後進入儲存中") }
+    check(camera.showSuccess && camera.saveError == nil && camera.replay === replay, "存好後仍停在回放，可以再選別段")
+    if let chosen {
+        check(abs(chosen.duration - 1.5) < 0.1, "存下來的長度就是選的 1.5 秒（實得 \(fmt(chosen.duration))）")
+        check(abs(wrappedDiff(chosen.first, newest - 1.5)) < 0.08 && abs(wrappedDiff(chosen.last, newest)) < 0.08,
+              "存下來的開頭與結尾就是選的那兩個時間點")
+    } else { check(false, "片段庫多了選的那一段，而且可以讀取") }
 
     let closedAt = CaptureClock.now
     camera.endReplay()
@@ -222,16 +226,26 @@ func testPipeline() async {
     // ── Phase 3: camera stops delivering frames (interruption) ─────────────
     await wait(1.0)
     fake.paused = true
+    let pausedAt = CaptureClock.now
     await wait(1.8)
     check(camera.delayedPicture.image == nil && camera.livePicture.image == nil, "相機中斷超過 1 秒後不再顯示凍結的舊畫面")
     check(camera.isStalled, "中斷時畫面狀態為「相機暫停中」")
+    let stoppedAt = camera.filmstrip.stoppedAt ?? 0
+    check(abs(stoppedAt - pausedAt) < 0.1 && camera.bufferDuration < 5, "時間軸停在相機停下來的那一刻，累積的長度不再增加（\(fmt(camera.bufferDuration, 1)) 秒）")
+    // Seen last on the delayed picture (2 s behind), however long ago the camera stopped.
+    if let last = await saved({ camera.saveJustSeen(seconds: 1.0) }) {
+        check(abs(last.duration - 1) < 0.15 && abs(wrappedDiff(last.first, stoppedAt - 3)) < 0.1 && abs(wrappedDiff(last.last, stoppedAt - 2)) < 0.1,
+              "相機暫停時按「儲存剛才 1 秒」：存的是停下來之前，延遲畫面上最後看到的那 1 秒（實得 \(fmt(last.duration)) 秒）")
+    } else { check(false, "相機暫停時按「儲存剛才」存得下來") }
     camera.startReplay()
     check(camera.replay != nil, "相機暫停時，已經累積的畫面仍然可以回放")
     let countAtResume = camera.bufferFrameCount
     fake.paused = false
     let resumeAt = CaptureClock.now
-    await wait(0.8)
-    check(camera.bufferFrameCount < 40, "中斷後緩衝重新開始累積（恢復前 \(countAtResume) 幀 → 恢復後 0.8 秒 \(camera.bufferFrameCount) 幀）")
+    await wait(0.1)
+    check(camera.bufferFrameCount < 10 && !camera.canReplay, "恢復的當下，存檔與回放馬上變成「準備中」，不會存到已經清掉的畫面")
+    await wait(0.7)
+    check(camera.bufferFrameCount < 40 && camera.filmstrip.stoppedAt == nil, "中斷後緩衝重新開始累積（恢復前 \(countAtResume) 幀 → 恢復後 0.8 秒 \(camera.bufferFrameCount) 幀）")
     check(camera.replay?.frames.isEmpty == false && camera.filmstrip.pictures.count == 1,
           "正在看的回放不受影響；底片則重新開始")
     camera.endReplay()

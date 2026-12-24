@@ -61,7 +61,8 @@ nonisolated enum CaptureScreenMath {
         [5, 10, 15, 20, 30].filter { $0 < window } + [window]
     }
 
-    /// Which part of the footage the quick save takes, in seconds before now.
+    /// Which part of the footage the quick save takes, in seconds before the newest frame —
+    /// which is now, or the moment the camera stopped if it is paused.
     ///
     /// The last `length` seconds the user has *seen*: the big picture runs `delay`
     /// seconds behind, so that is where the stretch ends — not at this very moment,

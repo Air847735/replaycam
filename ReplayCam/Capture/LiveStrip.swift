@@ -9,12 +9,10 @@ struct LiveStrip: View {
     @ObservedObject var film: LiveFilmstrip
     /// Length of time the strip stands for, in seconds.
     let window: Double
-    /// True while no frames are arriving: the strip stands still.
-    let isPaused: Bool
     var isMirrored = false
     /// How far behind the big picture runs.
     let delay: Double
-    /// What the quick save would take, in seconds before now.
+    /// What the quick save would take, in seconds before the right end.
     let saveSpan: ClosedRange<Double>
 
     var body: some View {
@@ -26,8 +24,8 @@ struct LiveStrip: View {
             ZStack(alignment: .topLeading) {
                 Theme.videoFill
                     .overlay(alignment: .topLeading) {
-                        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: isPaused || film.pictures.isEmpty)) { _ in
-                            let now = CaptureClock.now
+                        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: film.stoppedAt != nil || film.pictures.isEmpty)) { _ in
+                            let now = film.stoppedAt ?? CaptureClock.now
                             FilmRow(pictures: film.pictures.map(\.image), times: film.pictures.map(\.time),
                                     footageStart: film.footageStart, perSecond: perSecond,
                                     height: height, isMirrored: isMirrored)

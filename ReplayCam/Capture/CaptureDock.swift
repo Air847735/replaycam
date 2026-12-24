@@ -68,8 +68,8 @@ struct CaptureTimeline: View {
                     }
                     .transition(.identity)
                 } else {
-                    LiveStrip(film: camera.filmstrip, window: camera.bufferSeconds, isPaused: camera.isStalled,
-                              isMirrored: isMirrored, delay: delay, saveSpan: saveSpan)
+                    LiveStrip(film: camera.filmstrip, window: camera.bufferSeconds, isMirrored: isMirrored,
+                              delay: delay, saveSpan: saveSpan)
                         .transition(.identity)
                         .accessibilityElement()
                         .accessibilityLabel("最近 \(Int(camera.bufferSeconds)) 秒的畫面")

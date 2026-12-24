@@ -11,6 +11,9 @@ final class LiveFilmstrip: ObservableObject {
     /// Capture time of the oldest footage there still is; nil while there is none.
     /// Later than the first picture after a memory warning has cut the buffer short.
     @Published var footageStart: TimeInterval?
+    /// When the camera stopped sending frames; nil while it runs. The strip then stands
+    /// still at this moment: its right end is the end of the footage, not "now".
+    @Published var stoppedAt: TimeInterval?
 
     /// Adds a picture and forgets those that ended more than `window` seconds before it.
     func add(_ image: UIImage, at time: TimeInterval, window: TimeInterval) {
@@ -25,5 +28,6 @@ final class LiveFilmstrip: ObservableObject {
     func clear() {
         if !pictures.isEmpty { pictures = [] }
         if footageStart != nil { footageStart = nil }
+        if stoppedAt != nil { stoppedAt = nil }
     }
 }

@@ -88,7 +88,11 @@ final class CameraManager: ObservableObject {
             guard let frames else { return }
             filmstrip?.add(picture, at: time, window: frames.buffer.maxDuration)
         }
-        frames.onBufferCleared = { [weak filmstrip] in filmstrip?.clear() }
+        frames.onBufferCleared = { [weak self] in
+            self?.filmstrip.clear()
+            // At once, so that the save button does not offer what is no longer there.
+            self?.refreshStatus()
+        }
     }
 
     // MARK: - Public API
@@ -114,12 +118,13 @@ final class CameraManager: ObservableObject {
     }
 
     /// Saves the last `seconds` seconds shown on the delayed picture as a clip
-    /// (see `CaptureScreenMath.quickSaveSpan`).
+    /// (see `CaptureScreenMath.quickSaveSpan`). While the camera is paused these are the
+    /// last ones before it stopped, however long ago that was.
     func saveJustSeen(seconds: TimeInterval) {
-        let now = CaptureClock.now
+        guard let newest = frames.buffer.newestTimestamp else { return }
         let span = CaptureScreenMath.quickSaveSpan(length: seconds, delay: frames.delaySeconds,
                                                    buffered: frames.buffer.duration)
-        save(frames.buffer.frames(since: now - span.upperBound, until: now - span.lowerBound))
+        save(frames.buffer.frames(since: newest - span.upperBound, until: newest - span.lowerBound))
     }
 
     private func save(_ chosen: [TimestampedFrame]) {
@@ -272,6 +277,8 @@ final class CameraManager: ObservableObject {
             if livePicture.image != nil { livePicture.image = nil }
         }
         if stalled != isStalled { isStalled = stalled }
+        let stoppedAt = stalled ? frames.buffer.newestTimestamp : nil
+        if stoppedAt != filmstrip.stoppedAt { filmstrip.stoppedAt = stoppedAt }
     }
 
     // MARK: - Starting the camera

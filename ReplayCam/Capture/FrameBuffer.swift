@@ -30,16 +30,23 @@ nonisolated final class FrameBuffer: @unchecked Sendable {
         lock.withLock { frames.count }
     }
 
+    /// How many seconds of footage there are, from the oldest frame to the newest. Not up
+    /// to "now": nothing is added while the camera is paused.
     var duration: TimeInterval {
         lock.withLock {
-            guard let first = frames.first else { return 0 }
-            return CaptureClock.now - first.timestamp
+            guard let first = frames.first, let last = frames.last else { return 0 }
+            return last.timestamp - first.timestamp
         }
     }
 
     /// Capture time of the oldest frame; nil while the buffer is empty.
     var oldestTimestamp: TimeInterval? {
         lock.withLock { frames.first?.timestamp }
+    }
+
+    /// Capture time of the newest frame; nil while the buffer is empty.
+    var newestTimestamp: TimeInterval? {
+        lock.withLock { frames.last?.timestamp }
     }
 
     // MARK: - Append + purge

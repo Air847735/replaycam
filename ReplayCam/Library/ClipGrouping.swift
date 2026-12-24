@@ -50,23 +50,25 @@ nonisolated struct DayTotals {
 /// they can be tested without any UI.
 nonisolated enum ClipGrouping {
 
-    /// Groups clips by calendar day, newest day first. A day is titled
-    /// "今天" / "昨天" relative to `now`, otherwise by its month and day.
+    /// "今天" / "昨天" relative to `now`, otherwise month and day — with the year if it is another one.
+    static func dayTitle(_ date: Date, calendar cal: Calendar = .current, now: Date = Date()) -> String {
+        if cal.isDate(date, inSameDayAs: now) { return "今天" }
+        if let yesterday = cal.date(byAdding: .day, value: -1, to: now), cal.isDate(date, inSameDayAs: yesterday) { return "昨天" }
+        if cal.isDate(date, equalTo: now, toGranularity: .year) { return date.formatted(.dateTime.month().day()) }
+        return date.formatted(.dateTime.year().month().day())
+    }
+
+    /// Groups clips by calendar day, newest day first.
     static func dateGroups(from clips: [SavedClip],
                            calendar cal: Calendar = .current,
                            now: Date = Date()) -> [DateGroup] {
-        let yesterday = cal.date(byAdding: .day, value: -1, to: now)
         let dict = Dictionary(grouping: clips) { clip in
             cal.startOfDay(for: clip.date)
                 .formatted(.dateTime.year().month(.twoDigits).day(.twoDigits))
         }
         return dict.map { key, clips in
             let date = clips.first!.date
-            let display: String
-            if cal.isDate(date, inSameDayAs: now) { display = "今天" }
-            else if let yesterday, cal.isDate(date, inSameDayAs: yesterday) { display = "昨天" }
-            else { display = date.formatted(.dateTime.month().day()) }
-            return DateGroup(id: key, displayDate: display, date: date, clips: clips)
+            return DateGroup(id: key, displayDate: dayTitle(date, calendar: cal, now: now), date: date, clips: clips)
         }
         .sorted { $0.date > $1.date }
     }

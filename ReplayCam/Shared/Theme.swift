@@ -43,6 +43,13 @@ enum Theme {
 
     static let favourite   = Color(hex: 0xFFC53D)
 
+    // MARK: - The skeleton
+
+    /// The runner's own left and right, everywhere the skeleton or its angles are shown.
+    static let leftSide  = Color(hex: 0x33CCFF)
+    static let rightSide = Color(hex: 0xFF801A)
+    static let midline   = Color(hex: 0xFFCC00)
+
     // MARK: - Sizes
 
     static let cardRadius: CGFloat   = 20
@@ -58,6 +65,16 @@ extension Font {
     /// scoreboard. Digits keep the same width, so a running time does not wobble.
     static func timeFigures(_ size: CGFloat, weight: Font.Weight = .bold) -> Font {
         .system(size: size, weight: weight).width(.condensed).monospacedDigit()
+    }
+}
+
+extension View {
+    /// A card on a page.
+    func pageCard(cornerRadius: CGFloat = Theme.cardRadius) -> some View {
+        self
+            .background(Theme.card, in: RoundedRectangle(cornerRadius: cornerRadius))
+            .overlay(RoundedRectangle(cornerRadius: cornerRadius).strokeBorder(Theme.hairline, lineWidth: 1))
+            .contentShape(RoundedRectangle(cornerRadius: cornerRadius))
     }
 }
 

@@ -39,6 +39,12 @@ func testClipGrouping() {
                                            calendar: cal, now: now)
     check(midnight.map(\.displayDate) == ["今天", "昨天"], "午夜前後的片段分屬兩天")
 
+    let summer = cal.date(from: DateComponents(year: 2026, month: 7, day: 4, hour: 12))!
+    check(ClipGrouping.dayTitle(summer, calendar: cal, now: cal.date(from: DateComponents(year: 2026, month: 12, day: 24))!)
+              == summer.formatted(.dateTime.month().day())
+          && ClipGrouping.dayTitle(summer, calendar: cal, now: cal.date(from: DateComponents(year: 2027, month: 1, day: 3))!)
+              == summer.formatted(.dateTime.year().month().day()), "同一年只寫月日，跨年之後會加上年份")
+
     // "今天" follows `now`: the same clips seen two days later are no longer today.
     let later = ClipGrouping.dateGroups(from: clips, calendar: cal, now: at(2, 12))
     check(!later.contains { $0.displayDate == "今天" || $0.displayDate == "昨天" },

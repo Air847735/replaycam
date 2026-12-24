@@ -1,138 +1,92 @@
 import SwiftUI
 
+/// The first page: start recording at the top, clips and analysis below.
 struct HomeView: View {
+    @AppStorage(AppSettings.Key.defaultDelay) private var defaultDelay: Double = AppSettings.defaultDelay
     @ObservedObject private var store = ClipStore.shared
     @State private var showCamera = false
+    @State private var playedClip: SavedClip?
+    /// False while another page lies over this one.
+    @State private var isOnTop = true
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                BrandBackground()
-
-                GeometryReader { geo in
-                    if geo.size.width > geo.size.height {
-                        landscapeLayout
-                    } else {
-                        portraitLayout
+            GeometryReader { geo in
+                if geo.size.width > geo.size.height {
+                    wideLayout(geo.size)
+                } else {
+                    tallLayout(geo.size)
+                }
+            }
+            // Nothing bright under the navigation bar: its buttons are see-through.
+            .background(Theme.page.ignoresSafeArea(edges: [.horizontal, .bottom]))
+            .background(Theme.navy.ignoresSafeArea())
+            .navigationTitle("ReplayCam")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Text("ReplayCam").font(.system(size: 20, weight: .heavy)).foregroundStyle(.white)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink(destination: SettingsView()) {
+                        Image(systemName: "gearshape.fill").foregroundStyle(.white)
                     }
+                    .accessibilityLabel("設定")
                 }
             }
-            .toolbar(.hidden, for: .navigationBar)
+            .toolbarColorScheme(.dark, for: .navigationBar)
+            .toolbarBackground(Theme.navy, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .onAppear { isOnTop = true }
+            .onDisappear { isOnTop = false }
         }
-        .fullScreenCover(isPresented: $showCamera) {
-            CaptureView()
-        }
+        .tint(Theme.tint)
+        .fullScreenCover(isPresented: $showCamera) { CaptureView() }
+        .fullScreenCover(item: $playedClip) { clip in PlayerView(url: clip.url) }
     }
 
-    // MARK: - Portrait
-
-    private var portraitLayout: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            title(size: 28)
-                .padding(.top, 8)
-
-            captureCard(.large)
-            poseCard(.large)
-
-            secondaryCards(spacing: 14)
-                .frame(height: 100)
-
-            Spacer(minLength: 0)
-
-            logo(height: 44, horizontal: 20, vertical: 12, cornerRadius: 16, fillsWidth: true)
-                .padding(.bottom, 4)
-        }
-        .padding(.horizontal, 20)
-        .safeAreaPadding(.all)
+    /// The camera and the player need the phone's attention for themselves.
+    private var isMoving: Bool {
+        isOnTop && !showCamera && playedClip == nil && scenePhase == .active && !reduceMotion
     }
 
-    // MARK: - Landscape
+    // MARK: - Layouts
 
-    private var landscapeLayout: some View {
-        VStack(spacing: 12) {
-            HStack {
-                title(size: 22)
-                Spacer()
-                logo(height: 26, horizontal: 12, vertical: 6, cornerRadius: 9, fillsWidth: false)
+    private func tallLayout(_ size: CGSize) -> some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                HomeHero(delay: Int(defaultDelay), isMoving: isMoving,
+                         pictureHeight: (size.height * 0.29).clamped(to: 170...330)) { showCamera = true }
+                    .background(HeroBackground())
+                cards
             }
-
-            // Capture on the left at full height; pose above library + settings on the right.
-            HStack(spacing: 12) {
-                captureCard(.fluid)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-                VStack(spacing: 12) {
-                    poseCard(.fluid)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-                    secondaryCards(spacing: 12)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            .frame(maxHeight: .infinity)
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 10)
-        .safeAreaPadding(.all)
+        // Pulled down, the hero's colour goes on above it.
+        .background(alignment: .top) { Theme.navy.frame(height: 400).ignoresSafeArea() }
     }
 
-    // MARK: - Pieces shared by both layouts
-
-    private func title(size: CGFloat) -> some View {
-        Text("ReplayCam")
-            .font(.system(size: size, weight: .bold, design: .rounded))
-            .foregroundColor(.white)
-    }
-
-    private func logo(height: CGFloat, horizontal: CGFloat, vertical: CGFloat,
-                      cornerRadius: CGFloat, fillsWidth: Bool) -> some View {
-        Image("tiss_logo")
-            .resizable()
-            .scaledToFit()
-            .frame(height: height)
-            .padding(.horizontal, horizontal)
-            .padding(.vertical, vertical)
-            .frame(maxWidth: fillsWidth ? .infinity : nil)
-            .background(Color.white.opacity(0.94), in: RoundedRectangle(cornerRadius: cornerRadius))
-    }
-
-    /// 延遲錄影: opens the capture screen.
-    private func captureCard(_ size: FeatureCard.Size) -> some View {
-        Button { showCamera = true } label: {
-            FeatureCard(icon: "camera.fill",
-                        title: "延遲錄影",
-                        subtitle: "設定延遲秒數，即時觀看動作回放",
-                        gradient: Theme.captureGradient,
-                        size: size)
+    private func wideLayout(_ size: CGSize) -> some View {
+        HStack(spacing: 0) {
+            HomeHero(delay: Int(defaultDelay), isMoving: isMoving,
+                     pictureHeight: nil, isCompact: size.height < 400) { showCamera = true }
+                .frame(width: size.width * 0.52, height: size.height)
+                .background(HeroBackground().ignoresSafeArea(edges: [.leading, .bottom]))
+            ScrollView { cards }
+                .padding(.top, 1)   // keeps it from going on under the navigation bar
         }
-        .buttonStyle(.plain)
     }
 
-    /// 骨架分析: opens the clip picker for pose analysis.
-    private func poseCard(_ size: FeatureCard.Size) -> some View {
-        NavigationLink(destination: PoseAnalysisView()) {
-            FeatureCard(icon: "figure.run",
-                        title: "骨架分析",
-                        subtitle: size == .large ? "選取影片，分析關節角度與動作數據" : "分析關節角度與動作數據",
-                        gradient: Theme.poseGradient,
-                        size: size)
+    private var cards: some View {
+        VStack(alignment: .leading, spacing: 24) {
+            HomeLibrarySection(clips: store.clips) { playedClip = $0 }
+            HomeAnalysisCard()
+            InstituteLogo()
         }
-        .buttonStyle(.plain)
-    }
-
-    /// 日期記錄 and 設定, side by side.
-    private func secondaryCards(spacing: CGFloat) -> some View {
-        HStack(spacing: spacing) {
-            NavigationLink(destination: DateLibraryView()) {
-                GlassCard(icon: "calendar",
-                          title: "日期記錄",
-                          subtitle: store.clips.isEmpty ? "尚無片段" : "\(store.clips.count) 個片段")
-            }.buttonStyle(.plain)
-
-            NavigationLink(destination: SettingsView()) {
-                GlassCard(icon: "gearshape.fill", title: "設定", subtitle: "延遲與偏好")
-            }.buttonStyle(.plain)
-        }
+        .padding(.top, 14)
+        .padding(.bottom, 24)
+        .frame(maxWidth: .infinity)
+        .background(Theme.page)
     }
 }

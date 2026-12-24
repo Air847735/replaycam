@@ -7,6 +7,7 @@ import SwiftUI
 /// Lengths are in body heights, x to the right (the running direction), y down, and
 /// the origin is on the ground below the hips.
 nonisolated struct RunnerPose {
+    /// One arm and one leg.
     struct Side {
         let shoulder, elbow, wrist, hip, knee, ankle, toe: CGPoint
     }
@@ -16,7 +17,7 @@ nonisolated struct RunnerPose {
     let near: Side
     let far: Side
 
-    static let headRadius = 0.068
+    static let headRadius = 0.063
 
     /// The pose at `phase` of the stride: 0…1, over and over.
     init(phase: Double) {
@@ -30,8 +31,8 @@ nonisolated struct RunnerPose {
             return CGPoint(x: from.x + sin(a) * length, y: from.y + cos(a) * length)
         }
         let shoulder = along(hip, 180 - lean, 0.29)
-        neck = along(hip, 180 - lean, 0.33)
-        head = along(neck, 180 - lean - 4, 0.095)
+        neck = along(hip, 180 - lean, 0.325)
+        head = along(neck, 180 - lean - 6, 0.092)
 
         func side(_ p: Double, depth: Double) -> Side {
             let thigh = Self.value(p, Self.thighKeys), flex = Self.value(p, Self.kneeKeys)
@@ -79,21 +80,52 @@ nonisolated struct RunnerPose {
     /// The runner as one solid shape, `height` tall, standing at `foot`.
     func silhouette(height: CGFloat, at foot: CGPoint) -> Path {
         func point(_ p: CGPoint) -> CGPoint { CGPoint(x: foot.x + p.x * height, y: foot.y + p.y * height) }
-        func limb(_ points: [CGPoint], _ width: CGFloat) -> Path {
-            var line = Path()
-            line.addLines(points.map(point))
-            return line.strokedPath(StrokeStyle(lineWidth: width * height, lineCap: .round, lineJoin: .round))
+        var shape = Path()
+
+        /// A limb: thick at one end, thinner at the other. All limbs are drawn in the same
+        /// direction, so where they overlap the shape stays solid.
+        func limb(_ from: CGPoint, _ to: CGPoint, _ startRadius: CGFloat, _ endRadius: CGFloat) {
+            let a = point(from), b = point(to), ra = startRadius * height, rb = endRadius * height
+            let distance = hypot(b.x - a.x, b.y - a.y)
+            guard distance > abs(ra - rb) else { return }
+            let direction = Angle(radians: atan2(b.y - a.y, b.x - a.x))
+            // Where the straight edges touch the two round ends.
+            let edge = Angle(radians: acos((ra - rb) / distance))
+            shape.move(to: CGPoint(x: a.x + ra * cos((direction + edge).radians), y: a.y + ra * sin((direction + edge).radians)))
+            shape.addArc(center: a, radius: ra, startAngle: direction + edge, endAngle: direction - edge + .degrees(360), clockwise: false)
+            shape.addArc(center: b, radius: rb, startAngle: direction - edge, endAngle: direction + edge, clockwise: false)
+            shape.closeSubpath()
         }
-        var shape = limb([neck, CGPoint(x: (near.hip.x + far.hip.x) / 2, y: near.hip.y)], 0.105)
+
         for side in [far, near] {
-            shape = shape
-                .union(limb([side.hip, side.knee], 0.082))
-                .union(limb([side.knee, side.ankle], 0.056))
-                .union(limb([side.ankle, side.toe], 0.045))
-                .union(limb([side.shoulder, side.elbow], 0.052))
-                .union(limb([side.elbow, side.wrist], 0.042))
+            limb(side.hip, side.knee, 0.055, 0.036)
+            limb(side.knee, side.ankle, 0.038, 0.020)
+            limb(side.ankle, side.toe, 0.024, 0.015)
+            limb(side.shoulder, side.elbow, 0.036, 0.024)
+            limb(side.elbow, side.wrist, 0.026, 0.019)
         }
-        let r = Self.headRadius * height, c = point(head)
-        return shape.union(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)))
+        let hips = CGPoint(x: (near.hip.x + far.hip.x) / 2, y: near.hip.y)
+        let chest = CGPoint(x: (near.shoulder.x + far.shoulder.x) / 2 + 0.006, y: near.shoulder.y + 0.052)
+        limb(hips, chest, 0.056, 0.070)
+        limb(chest, neck, 0.060, 0.034)
+        limb(neck, head, 0.034, 0.036)
+        // The back of the head, and the chin in front of it.
+        limb(CGPoint(x: head.x - 0.006, y: head.y - 0.006), CGPoint(x: head.x + 0.026, y: head.y + 0.034),
+             Self.headRadius, 0.036)
+        return shape
+    }
+
+    // MARK: - As a skeleton
+
+    /// The bones, each a line of joints, and which side of the body they are on.
+    /// The runner is seen from their right.
+    enum Bones { case left, right, middle }
+
+    var bones: [(Bones, [CGPoint])] {
+        [(.left, [far.shoulder, far.elbow, far.wrist]), (.left, [far.shoulder, far.hip]),
+         (.left, [far.hip, far.knee, far.ankle]),
+         (.middle, [head, CGPoint(x: (near.shoulder.x + far.shoulder.x) / 2, y: near.shoulder.y)]),
+         (.right, [near.shoulder, near.hip]), (.right, [near.hip, near.knee, near.ankle]),
+         (.right, [near.shoulder, near.elbow, near.wrist])]
     }
 }

@@ -21,32 +21,14 @@ struct CaptureView: View {
     @State private var livePlace = LivePreviewWindow.Place()
     @Environment(\.dismiss) private var dismiss
 
-    private static let modeChange = Animation.easeInOut(duration: 0.25)
-
     var body: some View {
-        GeometryReader { geo in
-            let insets = geo.safeAreaInsets
-            let full = CGSize(width: geo.size.width + insets.leading + insets.trailing,
-                              height: geo.size.height + insets.top + insets.bottom)
-            ZStack {
-                Color.black
-                if full.width > full.height {
-                    wideLayout(insets: insets)
-                } else {
-                    tallLayout(insets: insets)
-                }
-                if camera.replay == nil {
-                    LivePreviewWindow(live: camera.livePicture, isMirrored: isMirrored, containerSize: full, place: $livePlace)
-                        .transition(.opacity)
-                }
+        VideoScreen(controlsVisible: controlsVisible) { isWide, size, insets in
+            if isWide { wideLayout(insets: insets) } else { tallLayout(insets: insets) }
+            if camera.replay == nil {
+                LivePreviewWindow(live: camera.livePicture, isMirrored: isMirrored, containerSize: size, place: $livePlace)
+                    .transition(.opacity)
             }
-            .frame(width: full.width, height: full.height)
-            .ignoresSafeArea()
         }
-        .background(.black)
-        .environment(\.colorScheme, .dark)
-        .statusBarHidden(!controlsVisible)
-        .persistentSystemOverlays(controlsVisible ? .automatic : .hidden)
         .onAppear(perform: start)
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
@@ -62,7 +44,7 @@ struct CaptureView: View {
         .task(id: camera.showSuccess) {
             // "已存到片段庫" on the save button, for a moment.
             guard camera.showSuccess else { return }
-            try? await Task.sleep(for: .seconds(CaptureScreenMath.savedNoticeSeconds))
+            try? await Task.sleep(for: .seconds(SaveButtonState.savedNoticeSeconds))
             if !Task.isCancelled { camera.showSuccess = false }
         }
         .sensoryFeedback(.success, trigger: camera.showSuccess) { _, new in new }
@@ -145,7 +127,7 @@ struct CaptureView: View {
                         backButton
                         Spacer(minLength: 0)
                         if let replay = camera.replay {
-                            WideSpeedPicker(player: replay)
+                            SpeedPicker(playback: replay, isVertical: true)
                         } else {
                             mirrorButton
                             cameraButton
@@ -179,10 +161,7 @@ struct CaptureView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .padding(.top, controlsVisible ? max(insets.top, 10) : 0)
-        .padding(.bottom, controlsVisible ? max(insets.bottom, 10) : 0)
-        .padding(.leading, controlsVisible ? max(insets.leading, 12) : 0)
-        .padding(.trailing, controlsVisible ? max(insets.trailing, 12) : 0)
+        .wideScreenPadding(insets, controlsVisible: controlsVisible)
     }
 
     // MARK: - The picture
@@ -192,7 +171,7 @@ struct CaptureView: View {
                    isMirrored: isMirrored, controlsVisible: controlsVisible)
             .contentShape(Rectangle())
             .onTapGesture {
-                withAnimation(Self.modeChange) { controlsVisible.toggle() }
+                withAnimation(Theme.modeChange) { controlsVisible.toggle() }
             }
     }
 
@@ -266,11 +245,11 @@ struct CaptureView: View {
     }
 
     private func openReplay() {
-        withAnimation(Self.modeChange) { camera.startReplay() }
+        withAnimation(Theme.modeChange) { camera.startReplay() }
     }
 
     private func closeReplay() {
-        withAnimation(Self.modeChange) { camera.endReplay() }
+        withAnimation(Theme.modeChange) { camera.endReplay() }
     }
 
     // MARK: - Rules (see CaptureScreenMath)
@@ -288,31 +267,5 @@ struct CaptureView: View {
         // What a replay shows stays available even when the camera has stopped.
         CaptureScreenMath.saveButtonState(bufferFrameCount: camera.replay?.frames.count ?? camera.bufferFrameCount,
                                           isSaving: camera.isSaving, justSaved: camera.showSuccess)
-    }
-}
-
-/// The three speeds one above the other, for the wide layout.
-private struct WideSpeedPicker: View {
-    @ObservedObject var player: ReplayPlayer
-
-    var body: some View {
-        VStack(spacing: 0) {
-            ForEach(PlaybackSpeed.allCases) { choice in
-                let isChosen = choice == player.speed
-                Button { player.speed = choice } label: {
-                    Text(choice.title)
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(isChosen ? Theme.navy : Theme.videoInkSoft)
-                        .frame(width: 44, height: 34)
-                        .background(isChosen ? Color.white : .clear, in: Capsule())
-                        .frame(width: 52, height: Theme.touchSize)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(PressedStyle())
-                .accessibilityLabel(choice.spokenTitle)
-                .accessibilityAddTraits(isChosen ? .isSelected : [])
-            }
-        }
-        .background(Theme.videoFill, in: RoundedRectangle(cornerRadius: 24))
     }
 }

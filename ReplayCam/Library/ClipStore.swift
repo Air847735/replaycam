@@ -128,6 +128,13 @@ final class ClipStore: ObservableObject {
         saveFolderMap()
     }
 
+    /// Lists a clip just made from another one, and puts it into the same folder.
+    func add(_ clip: SavedClip, nextTo original: SavedClip) {
+        clips.append(clip)
+        clips.sort { $0.date > $1.date }
+        if let folder = clipFolderMap[original.id] { assignClips([clip.id], to: folder) }
+    }
+
     // MARK: - Favourites
 
     func isFavorite(_ clip: SavedClip) -> Bool { favoriteIDs.contains(clip.id) }

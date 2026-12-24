@@ -91,46 +91,10 @@ func testClipGrouping() {
           "片段清單有任何變動，都會觸發重新檢查")
 
     // ── Time texts ──
-    check(TimeFormat.clock(0) == "0:00" && TimeFormat.clock(7.9) == "0:07" && TimeFormat.clock(92) == "1:32",
-          "播放時間格式為 分:秒")
-    check(TimeFormat.clock(-3) == "0:00", "負的時間顯示為 0:00")
+    check(TimeFormat.exact(4.24) == "4.2 秒" && TimeFormat.exact(0) == "0.0 秒" && TimeFormat.exact(59.98) == "60.0 秒",
+          "片段裡的時間寫到十分之一秒")
+    check(TimeFormat.exact(-3) == "0.0 秒", "負的時間顯示為 0.0 秒")
     check(TimeFormat.duration(7.4) == "7 秒" && TimeFormat.duration(65) == "1 分 5 秒",
           "總時長：不滿一分鐘顯示秒，超過顯示分與秒")
     check(TimeFormat.duration(59.6) == "1 分 0 秒", "總時長四捨五入到秒")
-}
-
-/// The player's scrubber arithmetic.
-func testScrubberMath() {
-    print("\n— 播放器：scrubber 的計算 —")
-    let times = ScrubberMath.thumbnailTimes(duration: 3, count: 30)
-    check(times.count == 30 && times.first == 0 && abs((times.last ?? 0) - 3) < 1e-9,
-          "30 張縮圖平均分布在整支影片上，頭尾各一張")
-    check(zip(times, times.dropFirst()).allSatisfy { $0 < $1 }, "縮圖時間由小到大")
-    check(ScrubberMath.thumbnailTimes(duration: 0, count: 30).isEmpty
-          && ScrubberMath.thumbnailTimes(duration: 3, count: 1).isEmpty, "長度為 0 或只要 1 張時不產生縮圖")
-
-    check(ScrubberMath.progress(time: 1.5, duration: 3) == 0.5, "播放進度 = 時間 ÷ 長度")
-    check(ScrubberMath.progress(time: 1.5, duration: 0) == 0, "長度未知時進度為 0")
-
-    check(ScrubberMath.playheadX(progress: 0.5, width: 300) == 150, "播放頭在進度對應的位置")
-    check(ScrubberMath.playheadX(progress: 1.2, width: 300) == 297 && ScrubberMath.playheadX(progress: -1, width: 300) == 0,
-          "播放頭不會超出縮圖列")
-    check(ScrubberMath.playheadX(progress: 0.5, width: 0) == 0, "寬度為 0 時不會當機")
-
-    check(ScrubberMath.time(atX: 150, width: 300, duration: 4) == 2, "手指位置換算成時間")
-    check(ScrubberMath.time(atX: -20, width: 300, duration: 4) == 0 && ScrubberMath.time(atX: 999, width: 300, duration: 4) == 4,
-          "手指拖出縮圖列時停在頭或尾")
-    check(ScrubberMath.time(atX: 10, width: 0, duration: 4) == 0, "寬度為 0 時時間為 0")
-
-    check(ScrubberMath.thumbnailIndex(time: 0, duration: 3, count: 30) == 0
-          && ScrubberMath.thumbnailIndex(time: 3, duration: 3, count: 30) == 29
-          && ScrubberMath.thumbnailIndex(time: 1.5, duration: 3, count: 30) == 14, "預覽圖取對應時間的那一張")
-    check(ScrubberMath.thumbnailIndex(time: 9, duration: 3, count: 30) == 29, "時間超過長度時取最後一張")
-    check(ScrubberMath.thumbnailIndex(time: 1, duration: 3, count: 0) == nil
-          && ScrubberMath.thumbnailIndex(time: 1, duration: 0, count: 30) == nil, "沒有縮圖或長度未知時沒有預覽圖")
-
-    check(ScrubberMath.previewOffsetX(dragX: 150, width: 300) == 0, "預覽氣泡跟著手指（中間）")
-    check(ScrubberMath.previewOffsetX(dragX: 0, width: 300) == -120 && ScrubberMath.previewOffsetX(dragX: 300, width: 300) == 120,
-          "預覽氣泡不會超出縮圖列左右")
-    check(ScrubberMath.previewOffsetX(dragX: 10, width: 40) == 10, "縮圖列很窄時不會當機")
 }

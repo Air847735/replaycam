@@ -1,6 +1,5 @@
 import Foundation
 import os
-import UIKit
 
 /// Saves buffered frames as a clip in the library. The camera hands over the
 /// frames; everything about turning them into a file in the library is here.
@@ -27,7 +26,7 @@ nonisolated enum ClipSaver {
                      completion: @escaping @MainActor (_ failure: String?) -> Void) {
         // Ask iOS for extra time so a save in progress can finish if the user
         // leaves the app or locks the screen.
-        let backgroundTime = BackgroundTaskToken(name: "ReplayCam.save")
+        let backgroundTime = BackgroundTime(name: "ReplayCam.save")
 
         Task.detached(priority: .userInitiated) {
             let failure: String?
@@ -44,26 +43,5 @@ nonisolated enum ClipSaver {
                 backgroundTime.end()
             }
         }
-    }
-}
-
-// MARK: - Background time
-
-/// Holds a UIKit background-task assertion and guarantees it is ended exactly once.
-@MainActor
-private final class BackgroundTaskToken {
-    private var id = UIBackgroundTaskIdentifier.invalid
-
-    init(name: String) {
-        id = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
-            // Called on the main thread when the extra time runs out.
-            MainActor.assumeIsolated { self?.end() }
-        }
-    }
-
-    func end() {
-        guard id != .invalid else { return }
-        UIApplication.shared.endBackgroundTask(id)
-        id = .invalid
     }
 }

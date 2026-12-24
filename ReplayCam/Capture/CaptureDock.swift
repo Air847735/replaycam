@@ -27,31 +27,26 @@ struct CaptureTimeline: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            if !isWide, camera.replay == nil { delayMarker }
             if isWide {
-                HStack(spacing: 0) {
-                    leftText.frame(width: 62, alignment: .trailing)
-                    strip
-                        .overlay(alignment: .top) {
-                            if camera.replay == nil { delayMarker.offset(y: -Theme.touchSize - 6) }
-                        }
-                    rightText.frame(width: 62, alignment: .leading)
-                }
-            } else {
                 strip
-                HStack {
-                    leftText
-                    Spacer()
-                    if let replay = camera.replay { ChosenLength(player: replay) }
-                    Spacer()
-                    rightText
+                    .overlay(alignment: .top) {
+                        if camera.replay == nil { delayMarker.offset(y: -Theme.touchSize - 6) }
+                    }
+                    .timeScale { edgeText(.start) } end: { edgeText(.end) }
+            } else {
+                if camera.replay == nil { delayMarker }
+                strip
+                Group {
+                    if let replay = camera.replay {
+                        RangeCaption(playback: replay) { ReplayText.ago(replay.duration - $0) }
+                    } else {
+                        HStack { edgeText(.start); Spacer(); edgeText(.end) }
+                    }
                 }
                 .padding(.horizontal, 20)
                 .frame(height: 18)
             }
         }
-        .font(.system(size: 13, weight: .medium).monospacedDigit())
-        .foregroundStyle(Theme.videoInkSoft)
     }
 
     // MARK: Strip
@@ -110,14 +105,14 @@ struct CaptureTimeline: View {
 
     // MARK: Scale
 
-    @ViewBuilder private var leftText: some View {
-        if let replay = camera.replay { RangeEdgeText(player: replay, isStart: true) }
-        else { Text("\(Int(camera.bufferSeconds)) 秒前") }
-    }
-
-    @ViewBuilder private var rightText: some View {
-        if let replay = camera.replay { RangeEdgeText(player: replay, isStart: false) }
-        else { Text("現在") }
+    /// What the left or right end of the strip stands for; in a replay, where the
+    /// chosen stretch begins or ends.
+    @ViewBuilder private func edgeText(_ edge: RangeStripPart) -> some View {
+        if let replay = camera.replay {
+            RangeEdgeText(playback: replay, edge: edge) { ReplayText.ago(replay.duration - $0) }
+        } else {
+            Text(edge == .start ? "\(Int(camera.bufferSeconds)) 秒前" : "現在").timeScaleStyle()
+        }
     }
 }
 
@@ -126,33 +121,6 @@ enum ReplayText {
     /// "12.3 秒前"; the right end of the strip is "現在".
     static func ago(_ seconds: Double) -> String {
         seconds < 0.05 ? "現在" : String(format: "%.1f 秒前", seconds)
-    }
-
-    static func length(_ range: ClosedRange<Double>) -> String {
-        String(format: "%.1f 秒", range.upperBound - range.lowerBound)
-    }
-}
-
-/// When the chosen stretch begins or ends.
-private struct RangeEdgeText: View {
-    @ObservedObject var player: ReplayPlayer
-    let isStart: Bool
-
-    var body: some View {
-        Text(ReplayText.ago(player.duration - (isStart ? player.range.lowerBound : player.range.upperBound)))
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
-    }
-}
-
-/// How long the chosen stretch is.
-private struct ChosenLength: View {
-    @ObservedObject var player: ReplayPlayer
-
-    var body: some View {
-        Text("選了 \(ReplayText.length(player.range))")
-            .fontWeight(.semibold)
-            .foregroundStyle(Theme.accent)
     }
 }
 
@@ -256,38 +224,14 @@ struct SaveRangeButton: View {
     let action: () -> Void
 
     var body: some View {
+        let length = TimeFormat.exact(player.range.upperBound - player.range.lowerBound)
         Button(action: action) {
-            VStack(spacing: 2) {
-                SaveLabel(state: state, action: "儲存這一段", isStacked: isWide)
-                // Upright, the length is written under the strip.
-                if isWide { Text(ReplayText.length(player.range)).font(.timeFigures(16)) }
-            }
+            // Upright, the length is written under the strip.
+            SaveLabel(state: state, action: "儲存這一段", isStacked: isWide, length: isWide ? length : nil)
         }
         .buttonStyle(WideButtonStyle(kind: .main, height: isWide ? 92 : 52))
         .disabled(state == .preparing)
         .allowsHitTesting(state.isEnabled)   // "儲存中" is not dimmed, so it can be read
-        .accessibilityValue(ReplayText.length(player.range))
-    }
-}
-
-/// Icon and text of a save button in each of its states.
-private struct SaveLabel: View {
-    let state: SaveButtonState
-    let action: String
-    let isStacked: Bool
-
-    var body: some View {
-        let layout = isStacked ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 8))
-        layout {
-            switch state {
-            case .saving: ProgressView().controlSize(.small).tint(.primary).frame(height: 21)
-            case .saved:  Image(systemName: "checkmark").frame(height: 21)
-            default:      Image(systemName: "square.and.arrow.down").frame(height: 21)
-            }
-            Text(state.title(action: action))
-                .font(isStacked ? .system(size: 14, weight: .semibold) : .system(size: 17, weight: .semibold))
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
-        }
+        .accessibilityValue(length)
     }
 }

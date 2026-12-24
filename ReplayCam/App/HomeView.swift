@@ -43,10 +43,11 @@ struct HomeView: View {
             .onDisappear { isOnTop = false }
         }
         .tint(Theme.tint)
-        // The library offers the analysis without knowing about it.
-        .environment(\.clipAnalysisPage) { AnyView(PoseAnalysisResultView(clip: $0)) }
         .fullScreenCover(isPresented: $showCamera) { CaptureView() }
-        .fullScreenCover(item: $playedClip) { clip in PlayerView(url: clip.url) }
+        .fullScreenCover(item: $playedClip) { clip in PlayerView(clip: clip) }
+        // The library and the player offer the analysis without knowing about it.
+        // Last, so that the covers above get it too.
+        .environment(\.clipAnalysisPage) { AnyView(PoseAnalysisResultView(clip: $0)) }
     }
 
     /// The camera and the player need the phone's attention for themselves.

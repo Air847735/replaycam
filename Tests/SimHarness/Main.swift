@@ -20,7 +20,6 @@ struct Harness {
             testRangeStrip()
             testReplayMath()
             testCaptureMessages()
-            testScrubberMath()
             testAngleSeries()
             testJointAngles()
             testSkeletonRenderer()
@@ -48,6 +47,10 @@ struct Harness {
         }),
         ("pipeline", {
             await testPipeline()
+        }),
+        ("clips", {
+            await testClipPlayer()
+            await testClipTrimmer()
         }),
     ]
 

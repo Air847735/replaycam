@@ -9,22 +9,31 @@ struct RoundIconButton: View {
     /// What it does, for VoiceOver.
     let label: String
     var isOn = false
-    var size: CGFloat = Theme.touchSize
+    var color: Color = Theme.videoInk
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: size * 0.4, weight: .semibold))
-                .foregroundStyle(isOn ? Theme.onAccent : Theme.videoInk)
-                .frame(width: size, height: size)
-                .background(isOn ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(.ultraThinMaterial), in: Circle())
-                .contentShape(Circle())
-        }
-        .buttonStyle(PressedStyle())
-        .environment(\.colorScheme, .dark)
-        .accessibilityLabel(label)
-        .accessibilityAddTraits(isOn ? .isSelected : [])
+        Button(action: action) { RoundIcon(icon: icon, isOn: isOn, color: color) }
+            .buttonStyle(PressedStyle())
+            .accessibilityLabel(label)
+            .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
+/// How a round button looks; on its own, the label of a menu.
+struct RoundIcon: View {
+    let icon: String
+    var isOn = false
+    var color: Color = Theme.videoInk
+
+    var body: some View {
+        Image(systemName: icon)
+            .font(.system(size: 18, weight: .semibold))
+            .foregroundStyle(isOn ? Theme.onAccent : color)
+            .frame(width: Theme.touchSize, height: Theme.touchSize)
+            .background(isOn ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(.ultraThinMaterial), in: Circle())
+            .contentShape(Circle())
+            .environment(\.colorScheme, .dark)
     }
 }
 
@@ -47,6 +56,48 @@ struct WideButtonStyle: ButtonStyle {
                         in: RoundedRectangle(cornerRadius: Theme.buttonRadius))
             .opacity(isEnabled ? (configuration.isPressed ? 0.75 : 1) : 0.4)
             .contentShape(RoundedRectangle(cornerRadius: Theme.buttonRadius))
+    }
+}
+
+/// Icon and text of a wide button, one above the other where the button is narrow.
+struct WideButtonLabel: View {
+    let title: String
+    let icon: String
+    let isStacked: Bool
+
+    var body: some View {
+        let layout = isStacked ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 8))
+        layout {
+            Image(systemName: icon).frame(height: 21)
+            Text(title).font(.system(size: isStacked ? 14 : 17, weight: .semibold))
+        }
+    }
+}
+
+/// Icon and text of a save button in each of its states.
+struct SaveLabel: View {
+    let state: SaveButtonState
+    let action: String
+    let isStacked: Bool
+    /// How much will be saved, below the text; only where it is not written elsewhere.
+    var length: String?
+
+    var body: some View {
+        let layout = isStacked ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 8))
+        layout {
+            switch state {
+            case .saving: ProgressView().controlSize(.small).tint(.primary).frame(height: 21)
+            case .saved:  Image(systemName: "checkmark").frame(height: 21)
+            default:      Image(systemName: "square.and.arrow.down").frame(height: 21)
+            }
+            Text(state.title(action: action))
+                .font(.system(size: isStacked ? 14 : 17, weight: .semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+            if let length { Text(length).font(.timeFigures(16)) }
+        }
+        // Otherwise the old and the new text lie over each other for a moment.
+        .animation(nil, value: state)
     }
 }
 
@@ -89,7 +140,7 @@ struct PlaybackControls<Playback: RangePlayback>: View {
 
             FrameStepButtons(playback: playback)
 
-            SpeedPicker(speed: $playback.speed)
+            SpeedPicker(playback: playback)
                 .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .frame(height: Theme.touchSize)
@@ -134,20 +185,23 @@ struct FrameStepButtons<Playback: RangePlayback>: View {
 }
 
 /// ¼× ½× 1×
-struct SpeedPicker: View {
-    @Binding var speed: PlaybackSpeed
+struct SpeedPicker<Playback: RangePlayback>: View {
+    @ObservedObject var playback: Playback
+    /// One above the other, for the wide layouts.
+    var isVertical = false
 
     var body: some View {
-        HStack(spacing: 0) {
+        let layout = isVertical ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+        layout {
             ForEach(PlaybackSpeed.allCases) { choice in
-                let isChosen = choice == speed
-                Button { speed = choice } label: {
+                let isChosen = choice == playback.speed
+                Button { playback.speed = choice } label: {
                     Text(choice.title)
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(isChosen ? Theme.navy : Theme.videoInkSoft)
-                        .frame(width: 36, height: 32)
+                        .frame(width: isVertical ? 44 : 36, height: isVertical ? 34 : 32)
                         .background(isChosen ? Color.white : .clear, in: Capsule())
-                        .frame(height: Theme.touchSize)
+                        .frame(width: isVertical ? 52 : nil, height: Theme.touchSize)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(PressedStyle())
@@ -155,9 +209,9 @@ struct SpeedPicker: View {
                 .accessibilityAddTraits(isChosen ? .isSelected : [])
             }
         }
-        .padding(.horizontal, 3)
-        .background(Theme.videoFill, in: Capsule().inset(by: 3))
-        .animation(.easeOut(duration: 0.15), value: speed)
+        .padding(.horizontal, isVertical ? 0 : 3)
+        .background(Theme.videoFill, in: RoundedRectangle(cornerRadius: 24).inset(by: isVertical ? 0 : 3))
+        .animation(.easeOut(duration: 0.15), value: playback.speed)
     }
 }
 
@@ -165,13 +219,13 @@ struct SpeedPicker: View {
 
 extension View {
     /// Calls `action` before every screen refresh, with the seconds since the one before.
-    func onScreenRefresh(perform action: @escaping @MainActor (Double) -> Void) -> some View {
+    func onScreenRefresh(perform action: @escaping (Double) -> Void) -> some View {
         modifier(ScreenRefreshModifier(action: action))
     }
 }
 
 private struct ScreenRefreshModifier: ViewModifier {
-    let action: @MainActor (Double) -> Void
+    let action: (Double) -> Void
     @State private var clock = ScreenClock()
 
     func body(content: Content) -> some View {
@@ -186,9 +240,9 @@ private struct ScreenRefreshModifier: ViewModifier {
 private final class ScreenClock: NSObject {
     private var link: CADisplayLink?
     private var last: CFTimeInterval = 0
-    private var action: @MainActor (Double) -> Void = { _ in }
+    private var action: (Double) -> Void = { _ in }
 
-    func start(_ action: @escaping @MainActor (Double) -> Void) {
+    func start(_ action: @escaping (Double) -> Void) {
         stop()
         self.action = action
         last = 0

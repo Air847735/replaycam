@@ -33,40 +33,12 @@ nonisolated struct ExportStats: Equatable {
     }
 }
 
-/// The text ReplayCam stores in a clip's "description" field.
-///
-/// MP4 files only keep a few standard metadata fields — custom keys are silently
-/// dropped when the file is written — so everything goes into the description as
-/// `ReplayCam key=value key=value …`.
-nonisolated enum ClipMetadata {
-    static let marker = "ReplayCam"
-
-    static func description(stats: ExportStats, intrinsics: Data?) -> String {
+extension ClipMetadata {
+    /// The description written into a recorded clip.
+    nonisolated static func description(stats: ExportStats, intrinsics: Data?) -> String {
         var text = "\(marker) \(stats.summary)"
         if let intrinsics { text += " intrinsics=\(intrinsics.base64EncodedString())" }
         return text
-    }
-
-    /// The raw description of a clip, or nil if it was not written by this version.
-    static func read(from url: URL) async -> String? {
-        let asset = AVURLAsset(url: url)
-        guard let formats = try? await asset.load(.availableMetadataFormats) else { return nil }
-        for format in formats {
-            for item in (try? await asset.loadMetadata(for: format)) ?? [] {
-                if let text = try? await item.load(.stringValue), text.hasPrefix(marker) { return text }
-            }
-        }
-        return nil
-    }
-
-    /// Splits a description into its `key=value` fields.
-    static func fields(of description: String) -> [String: String] {
-        var result: [String: String] = [:]
-        for token in description.split(separator: " ") {
-            guard let eq = token.firstIndex(of: "=") else { continue }
-            result[String(token[..<eq])] = String(token[token.index(after: eq)...])
-        }
-        return result
     }
 }
 
@@ -115,11 +87,7 @@ nonisolated enum VideoExporter {
         log.info("export \(stats.summary)")
 
         // Capture health + camera intrinsics, in the one text field MP4 preserves.
-        let info = AVMutableMetadataItem()
-        info.identifier = .commonIdentifierDescription
-        info.value      = ClipMetadata.description(stats: stats, intrinsics: intrinsics) as NSString
-        info.extendedLanguageTag = "und"
-        writer.metadata = [info]
+        writer.metadata = [ClipMetadata.item(description: ClipMetadata.description(stats: stats, intrinsics: intrinsics))]
 
         guard writer.canAdd(videoInput) else { throw ExportError.cannotAddInput }
         writer.add(videoInput)

@@ -58,6 +58,9 @@ enum Theme {
     static let pageMargin: CGFloat   = 20
     /// Nothing that can be tapped is smaller than this.
     static let touchSize: CGFloat    = 44
+
+    /// How controls come and go, and how one mode of a screen turns into another.
+    static let modeChange = Animation.easeInOut(duration: 0.25)
 }
 
 extension Font {

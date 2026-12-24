@@ -13,36 +13,10 @@ nonisolated enum DelayedFeedStatus: Equatable {
     case loading
 }
 
-/// What a save button can do right now.
-nonisolated enum SaveButtonState: Equatable {
-    /// Not enough frames in the buffer yet.
-    case preparing
-    case ready
-    /// A clip is being written.
-    case saving
-    /// A clip has just been written. The button says so for a moment and can already
-    /// be used again.
-    case saved
-
-    /// The button's text; `action` is what it says when it is ready.
-    func title(action: String) -> String {
-        switch self {
-        case .preparing: return "準備中"
-        case .ready:     return action
-        case .saving:    return "儲存中"
-        case .saved:     return "已存到片段庫"
-        }
-    }
-
-    var isEnabled: Bool { self == .ready || self == .saved }
-}
-
 /// The capture screen's rules and arithmetic. No camera, no UI.
 nonisolated enum CaptureScreenMath {
     /// The save button stays disabled until the buffer holds this many frames.
     static let minimumFramesToSave = 10
-    /// How long "已存到片段庫" stays on the save button, in seconds.
-    static let savedNoticeSeconds: Double = 2.5
     /// Shortest delay that can be chosen, in seconds.
     static let minimumDelay: Double = 1
     /// Shown while the camera is paused and iOS gave no reason.

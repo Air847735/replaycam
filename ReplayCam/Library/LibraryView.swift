@@ -106,7 +106,7 @@ struct LibraryView: View {
         .modifier(FolderDialogs(edit: $folderEdit) { deleted in
             if deleted.id == folder?.id { dismiss() }
         })
-        .fullScreenCover(item: $playedClip) { clip in PlayerView(url: clip.url) }
+        .fullScreenCover(item: $playedClip) { clip in PlayerView(clip: clip) }
         .fullScreenCover(item: $analysedClip) { clip in analysisPage?(clip) }
         // Runs again whenever a listed day's clips change: a clip saved, imported,
         // deleted or moved to a folder, or another filter chosen.

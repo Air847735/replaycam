@@ -117,6 +117,64 @@ struct RangeStrip<Playback: RangePlayback>: View {
     }
 }
 
+/// The line under a range strip: where the chosen stretch begins, how long it is, and
+/// where it ends. A wide layout has the two moments beside the strip (`RangeEdgeText`).
+struct RangeCaption<Playback: RangePlayback>: View {
+    @ObservedObject var playback: Playback
+    /// While all of it is chosen, say how long that is instead of "選了".
+    var tellsWhole = false
+    /// How a moment is written.
+    let momentText: (Double) -> String
+
+    var body: some View {
+        let length = TimeFormat.exact(playback.range.upperBound - playback.range.lowerBound)
+        HStack {
+            RangeEdgeText(playback: playback, edge: .start, momentText: momentText)
+            Spacer()
+            if tellsWhole, playback.range == playback.limits {
+                Text("共 \(length)")
+            } else {
+                Text("選了 \(length)").fontWeight(.semibold).foregroundStyle(Theme.accent)
+            }
+            Spacer()
+            RangeEdgeText(playback: playback, edge: .end, momentText: momentText)
+        }
+        .timeScaleStyle()
+    }
+}
+
+/// When the chosen stretch begins or ends.
+struct RangeEdgeText<Playback: RangePlayback>: View {
+    @ObservedObject var playback: Playback
+    let edge: RangeStripPart
+    let momentText: (Double) -> String
+
+    var body: some View {
+        Text(momentText(edge == .start ? playback.range.lowerBound : playback.range.upperBound))
+            .minimumScaleFactor(0.8)
+            .timeScaleStyle()
+    }
+}
+
+extension View {
+    /// The small print of a time strip.
+    func timeScaleStyle() -> some View {
+        self
+            .font(.system(size: 13, weight: .medium).monospacedDigit())
+            .foregroundStyle(Theme.videoInkSoft)
+            .lineLimit(1)
+    }
+
+    /// The scale of a strip in a wide layout: `start` and `end` at its two sides.
+    func timeScale(@ViewBuilder start: () -> some View, @ViewBuilder end: () -> some View) -> some View {
+        HStack(spacing: 0) {
+            start().frame(width: 62, alignment: .trailing)
+            self
+            end().frame(width: 62, alignment: .leading)
+        }
+    }
+}
+
 /// The frame round the chosen stretch: a thin line above and below it, and a wide
 /// handle on both sides. Fill it with the even-odd rule.
 private struct RangeFrame: Shape {

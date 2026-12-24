@@ -56,7 +56,7 @@ private struct AngleTable: View {
     private static let arrowWidth: CGFloat = 12
 
     var body: some View {
-        let moment = analysis.isFinished ? playback.position : analysis.frames.last?.time ?? 0
+        let moment = playback.position
         let frame = analysis.frame(at: moment)
         VStack(spacing: 0) {
             HStack(spacing: 10) {

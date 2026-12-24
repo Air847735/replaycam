@@ -72,7 +72,7 @@ struct AngleChart: View {
                     }
                 }
                 Capsule().fill(.white).frame(width: 2, height: area.height)
-                    .offset(x: x(analysis.isFinished ? playback.position : analysis.frames.last?.time ?? 0, area) - 1)
+                    .offset(x: x(playback.position, area) - 1)
             }
             .contentShape(Rectangle())
             .onDrag(including: analysis.isFinished ? .all : .none) { touch in

@@ -437,23 +437,23 @@ func testPoseDetector() async {
 @MainActor
 private func testPoseAnalysis(of clip: URL, expecting analyses: [FrameAnalysis], modelPath: String) async {
     let analysis = PoseAnalysis()
-    var frameCounts: [Int] = [], pictures: [Double] = [], matches = true
+    var frameCounts: [Int] = [], atTheStart: Set<Double> = [], isAhead = false
     let watch = analysis.objectWillChange.receive(on: DispatchQueue.main).sink {
         guard !analysis.isFinished else { return }
         if frameCounts.last != analysis.frames.count { frameCounts.append(analysis.frames.count) }
-        guard let picture = analysis.picture, let shown = analysis.frame(at: 0) else { return }
-        matches = matches && picture.size == shown.imageSize && shown.time <= (analysis.frames.last?.time ?? 0)
-        if pictures.last != shown.time { pictures.append(shown.time) }
+        guard let reached = analysis.frames.last?.time else { return }
+        if let shown = analysis.frame(at: 0) { atTheStart.insert(shown.time) }
+        if analysis.frame(at: reached + 0.3) != nil { isAhead = true }
     }
     await analysis.run(on: clip, with: VideoAnalyzer(modelPath: modelPath))
     watch.cancel()
     check(frameCounts.count > analyses.count / 2 && zip(frameCounts, frameCounts.dropFirst()).allSatisfy { $0 < $1 },
           "分析中：結果一張一張跟著出來（看到 \(frameCounts.count) 次更新）")
-    check(pictures.count > 5 && zip(pictures, pictures.dropFirst()).allSatisfy { $0 < $1 } && matches,
-          "分析中：看得到正在分析的畫面，和它的骨架是同一張（\(pictures.count) 張）")
-    check(analysis.isFinished && analysis.progress == 1 && analysis.picture == nil && analysis.foundSomebody
+    check(atTheStart == [0] && !isAhead,
+          "分析中：影片停在開頭，骨架和角度一直是開頭那一張的，不會跟著分析往前跑；還沒分析到的地方沒有骨架")
+    check(analysis.isFinished && analysis.progress == 1 && analysis.foundSomebody
           && analysis.frames.map(\.time) == analyses.map(\.time)
-          && analysis.curves[.leftKnee] == AngleSeries(.leftKnee, in: analysis.frames), "分析完：結果完整，不再占用畫面的記憶體")
+          && analysis.curves[.leftKnee] == AngleSeries(.leftKnee, in: analysis.frames), "分析完：結果完整，曲線也是用完整的結果算的")
     check(analysis.frame(at: 1.04)?.time == analyses.nearest(to: 1.04)?.time, "分析完：顯示的是影片目前時間的那一張")
 
     let closed = PoseAnalysis()

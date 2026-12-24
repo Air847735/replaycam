@@ -1,9 +1,12 @@
 import SwiftUI
 
 /// The analysis of one clip: the video with the skeleton over it and the angles of the
-/// joints below. While the analysis runs, the page shows it at work — every picture with
-/// the skeleton found in it, and the curves growing. Then the video plays, with the same
-/// strip and buttons as in the player.
+/// joints below. While the analysis runs, the video stands still on its first picture; only
+/// the progress moves on, and the curves grow. Then the video plays from the beginning, with
+/// the same strip and buttons as in the player.
+///
+/// The pictures being analysed are not shown on purpose: the analysis is faster than the
+/// video, so they looked like the whole video being played too fast once.
 struct PoseAnalysisResultView: View {
     let clip: SavedClip
 
@@ -131,7 +134,6 @@ struct PoseAnalysisResultView: View {
 
     private var stage: some View {
         ClipVideo(playback: playback) {
-            if let picture = analysis.picture { Image(uiImage: picture).resizable() }
             SkeletonOfMoment(playback: playback, analysis: analysis, marked: openedJoint)
         }
         .contentShape(Rectangle())
@@ -160,7 +162,7 @@ struct PoseAnalysisResultView: View {
             if analysis.isFinished {
                 RangeCaption(playback: playback, tellsWhole: true, momentText: TimeFormat.exact)
             } else {
-                Text("正在一張一張找出骨架，完成後以正常速度播放").timeScaleStyle()
+                Text("分析完成後會從頭播放").timeScaleStyle()
             }
         }
         .padding(.horizontal, 20)
@@ -206,7 +208,8 @@ private struct AnalysisProgress: View {
     }
 }
 
-/// The film strip, bright as far as the analysis has got.
+/// The film strip, bright as far as the analysis has got. The white line waits at the
+/// beginning, where the video will start.
 private struct AnalysisStrip: View {
     @ObservedObject var playback: ClipPlayer
     let progress: Double
@@ -223,7 +226,8 @@ private struct AnalysisStrip: View {
                 Capsule()
                     .fill(.white)
                     .frame(width: 4, height: geo.size.height + 8)
-                    .offset(x: reached - 2, y: -4)
+                    .shadow(color: .black.opacity(0.5), radius: 2)
+                    .offset(x: layout.x(of: playback.position) - 2, y: -4)
             }
         }
         .accessibilityHidden(true)

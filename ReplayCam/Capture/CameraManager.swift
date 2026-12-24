@@ -3,6 +3,16 @@ import Combine
 import os
 import UIKit
 
+/// One of the two camera pictures on the capture screen.
+///
+/// Kept apart from the rest of the screen's state because it changes up to 30 times a
+/// second: only the view that draws it is updated that often. (When the whole screen
+/// was, an open menu was rebuilt so often that it did not react to touches.)
+@MainActor
+final class CameraPicture: ObservableObject {
+    @Published var image: UIImage?
+}
+
 /// The capture screen's model: what it shows and what it can ask the camera to do.
 ///
 /// The work itself is done by three helpers — `CaptureSessionController` (the
@@ -11,8 +21,9 @@ import UIKit
 /// keeps the published state.
 @MainActor
 final class CameraManager: ObservableObject {
-    @Published var realtimeImage: UIImage?
-    @Published var delayedImage: UIImage?
+    /// The camera right now, and as it was a few seconds ago.
+    let livePicture = CameraPicture()
+    let delayedPicture = CameraPicture()
     @Published var isRunning = false
     @Published var isSaving = false
     @Published var bufferFrameCount = 0
@@ -58,8 +69,8 @@ final class CameraManager: ObservableObject {
         let frames = FrameProcessor()
         self.frames = frames
         session = CaptureSessionController(frames: frames)
-        frames.onLivePicture = { [weak self] picture in self?.realtimeImage = picture }
-        frames.onDelayedPicture = { [weak self] picture in self?.delayedImage = picture }
+        frames.onLivePicture = { [weak livePicture] picture in livePicture?.image = picture }
+        frames.onDelayedPicture = { [weak delayedPicture] picture in delayedPicture?.image = picture }
         frames.onStripPicture = { [weak filmstrip, weak frames] picture, time in
             guard let frames else { return }
             filmstrip?.add(picture, at: time, window: frames.buffer.maxDuration)
@@ -86,12 +97,16 @@ final class CameraManager: ObservableObject {
 
     func setDelay(_ seconds: Double) {
         frames.delaySeconds = seconds
-        if seconds > frames.buffer.duration { delayedImage = nil }
+        if seconds > frames.buffer.duration { delayedPicture.image = nil }
     }
 
-    /// Saves the last `duration` seconds as a clip.
-    func saveRecentFrames(duration: TimeInterval) {
-        save(frames.buffer.frames(since: CaptureClock.now - duration))
+    /// Saves the last `seconds` seconds shown on the delayed picture as a clip
+    /// (see `CaptureScreenMath.quickSaveSpan`).
+    func saveJustSeen(seconds: TimeInterval) {
+        let now = CaptureClock.now
+        let span = CaptureScreenMath.quickSaveSpan(length: seconds, delay: frames.delaySeconds,
+                                                   buffered: frames.buffer.duration)
+        save(frames.buffer.frames(since: now - span.upperBound, until: now - span.lowerBound))
     }
 
     private func save(_ chosen: [TimestampedFrame]) {
@@ -131,7 +146,7 @@ final class CameraManager: ObservableObject {
         // The last replay picture stays for the blink of an eye until the first delayed
         // one is there — unless that will take a while; then the countdown is shown.
         let resumesAtOnce = !isStalled && frames.buffer.duration >= frames.delaySeconds
-        delayedImage = resumesAtOnce ? replay.picture : nil
+        delayedPicture.image = resumesAtOnce ? replay.picture : nil
         self.replay = nil
         frames.showsDelayedPicture = true
     }
@@ -151,8 +166,8 @@ final class CameraManager: ObservableObject {
         currentPosition = newPosition
         // Show "starting" instead of the other camera's last picture.
         isRunning = false
-        delayedImage = nil
-        realtimeImage = nil
+        delayedPicture.image = nil
+        livePicture.image = nil
         setupCamera()
     }
 
@@ -242,8 +257,8 @@ final class CameraManager: ObservableObject {
         let stalled = FrameTiming.isStalled(lastArrival: frames.lastArrival, now: CaptureClock.now)
         if stalled {
             // Never leave a frozen picture on screen looking like live video.
-            if delayedImage != nil { delayedImage = nil }
-            if realtimeImage != nil { realtimeImage = nil }
+            if delayedPicture.image != nil { delayedPicture.image = nil }
+            if livePicture.image != nil { livePicture.image = nil }
         }
         if stalled != isStalled { isStalled = stalled }
     }

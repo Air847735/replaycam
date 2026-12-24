@@ -12,6 +12,9 @@ func testCaptureMessages() {
           && CaptureStartProblem.noVideoOutput.message == "無法建立影片輸出", "啟動失敗的原因對應到正確的文字")
     check(M.permissionProblem(for: .denied) == "請到設定中開啟相機權限"
           && M.permissionProblem(for: .restricted) == "相機權限受限", "沒有相機權限時的兩句文字")
+    check(M.isFixedInSettings(M.permissionRefused) && M.isFixedInSettings(M.permissionProblem(for: .denied)!)
+          && !M.isFixedInSettings(M.permissionProblem(for: .restricted)!) && !M.isFixedInSettings(M.noCamera) && !M.isFixedInSettings(""),
+          "只有使用者自己關掉相機權限時，才帶他去「設定」")
     check(M.permissionProblem(for: .authorized) == nil && M.permissionProblem(for: .notDetermined) == nil,
           "已授權或還沒問過時沒有錯誤文字")
 

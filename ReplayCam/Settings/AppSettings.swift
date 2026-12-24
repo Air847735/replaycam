@@ -11,6 +11,7 @@ enum AppSettings {
         static let defaultDelay  = "defaultDelay"
         static let recordingFPS  = "recordingFPS"
         static let defaultCamera = "defaultCamera"
+        static let quickSaveSeconds = "quickSaveSeconds"
     }
 
     /// Delay shown when the capture screen opens, in seconds.
@@ -19,6 +20,8 @@ enum AppSettings {
     static let defaultRecordingFPS: Int = 30
     /// Which camera the capture screen opens with.
     static let defaultCamera: String = Camera.back
+    /// Length of the clip the quick save on the capture screen makes, in seconds.
+    static let quickSaveSeconds: Double = 10
 
     /// Stored values for `Key.defaultCamera`.
     enum Camera {

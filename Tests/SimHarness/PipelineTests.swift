@@ -117,10 +117,10 @@ func testPipeline() async {
     var updates: [DelayedUpdate] = []
     var liveCount = 0
     var bag = Set<AnyCancellable>()
-    camera.$delayedImage.dropFirst().sink { img in
+    camera.delayedPicture.$image.dropFirst().sink { img in
         updates.append(DelayedUpdate(at: CaptureClock.now, contentTime: img.flatMap(barTime(in:)), isNil: img == nil))
     }.store(in: &bag)
-    camera.$realtimeImage.dropFirst().sink { if $0 != nil { liveCount += 1 } }.store(in: &bag)
+    camera.livePicture.$image.dropFirst().sink { if $0 != nil { liveCount += 1 } }.store(in: &bag)
 
     let fake = FakeCamera()
     let t0 = CaptureClock.now
@@ -201,7 +201,7 @@ func testPipeline() async {
 
     let closedAt = CaptureClock.now
     camera.endReplay()
-    check(camera.replay == nil && camera.delayedImage != nil, "關掉回放後馬上有畫面，不用重新倒數")
+    check(camera.replay == nil && camera.delayedPicture.image != nil, "關掉回放後馬上有畫面，不用重新倒數")
     await wait(1.0)
     let resumed = since(closedAt + 0.2).filter { !$0.isNil }
     let resumedError = resumed.compactMap { u in u.contentTime.map { abs(wrappedDiff(u.at - 2.0, $0)) } }.max() ?? 99
@@ -213,17 +213,17 @@ func testPipeline() async {
     let trimAt = CaptureClock.now
     camera.trimBuffer(toLast: 0.5)
     await wait(0.4)
-    check(camera.delayedImage == nil, "緩衝被清掉後不再停留在舊畫面（改顯示倒數）")
+    check(camera.delayedPicture.image == nil, "緩衝被清掉後不再停留在舊畫面（改顯示倒數）")
     check(!camera.canReplay || camera.bufferDuration >= 1.5, "剩下的畫面太少時不能回放")
     await wait(2.0)
     let back = since(trimAt + 0.4).first { !$0.isNil }
-    check(camera.delayedImage != nil && back != nil, "緩衝重新累積後延遲畫面自動恢復")
+    check(camera.delayedPicture.image != nil && back != nil, "緩衝重新累積後延遲畫面自動恢復")
 
     // ── Phase 3: camera stops delivering frames (interruption) ─────────────
     await wait(1.0)
     fake.paused = true
     await wait(1.8)
-    check(camera.delayedImage == nil && camera.realtimeImage == nil, "相機中斷超過 1 秒後不再顯示凍結的舊畫面")
+    check(camera.delayedPicture.image == nil && camera.livePicture.image == nil, "相機中斷超過 1 秒後不再顯示凍結的舊畫面")
     check(camera.isStalled, "中斷時畫面狀態為「相機暫停中」")
     camera.startReplay()
     check(camera.replay != nil, "相機暫停時，已經累積的畫面仍然可以回放")
@@ -235,7 +235,7 @@ func testPipeline() async {
     check(camera.replay?.frames.isEmpty == false && camera.filmstrip.pictures.count == 1,
           "正在看的回放不受影響；底片則重新開始")
     camera.endReplay()
-    check(camera.delayedImage == nil, "恢復後延遲時間未到之前不顯示中斷前的畫面")
+    check(camera.delayedPicture.image == nil, "恢復後延遲時間未到之前不顯示中斷前的畫面")
     await wait(2.2)
     let afterResume = since(resumeAt + 2.6).filter { !$0.isNil }
     let resumeErr = afterResume.compactMap { u in u.contentTime.map { abs(wrappedDiff(u.at - 2.0, $0)) } }.max() ?? 99
@@ -250,7 +250,8 @@ func testPipeline() async {
     let feedGap = fake.takeMaxGap()
     let dir = ClipStore.clipsDirectory
     let before = Set((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? [])
-    camera.saveRecentFrames(duration: 2.0)
+    let savedAt = CaptureClock.now
+    camera.saveJustSeen(seconds: 1.0)
     check(camera.isSaving, "按下儲存後進入儲存中狀態")
     for _ in 0..<100 where camera.isSaving { await wait(0.1) }
     check(!camera.isSaving, "儲存會結束（不會卡在儲存中）")
@@ -272,8 +273,12 @@ func testPipeline() async {
             print("    （測試機送幀不穩，最大間隔 \(fmt(feedGap, 3)) 秒，略過補幀數檢查）")
         }
         if let (samples, duration, _) = try? await readSamples(url: url) {
-            check(abs(duration - 2.0) < 0.15, "儲存的影片長度 ≈ 2 秒（實得 \(fmt(duration))）")
-            check(samples.count >= 58 && samples.count <= 63, "30fps × 2 秒 ≈ 60 幀（實得 \(samples.count)）")
+            check(abs(duration - 1.0) < 0.15, "儲存的影片長度 ≈ 1 秒（實得 \(fmt(duration))）")
+            check(samples.count >= 28 && samples.count <= 33, "30fps × 1 秒 ≈ 30 幀（實得 \(samples.count)）")
+            // Delay 2 s: what had just been on screen is what was captured 3 to 2 s before.
+            let first = samples.first?.barProgress.map { $0 * barPeriod }, last = samples.last?.barProgress.map { $0 * barPeriod }
+            check(first.map { abs(wrappedDiff($0, savedAt - 3)) < 0.1 } ?? false && last.map { abs(wrappedDiff($0, savedAt - 2)) < 0.1 } ?? false,
+                  "存的就是剛剛在延遲畫面上看到的那 1 秒，不是最近的 1 秒")
         } else { check(false, "儲存的影片可以讀取") }
         try? FileManager.default.removeItem(at: url)
     }
@@ -285,12 +290,12 @@ func testPipeline() async {
     camera.stop()
     check(camera.replay == nil, "離開拍攝頁時回放一起關掉")
     await wait(0.5)
-    check(camera.delayedImage == nil && camera.realtimeImage == nil, "離開拍攝頁後畫面清空")
+    check(camera.delayedPicture.image == nil && camera.livePicture.image == nil, "離開拍攝頁後畫面清空")
     check(camera.bufferFrameCount == 0 && !camera.isRunning, "離開拍攝頁後緩衝釋放、狀態為停止")
     check(camera.filmstrip.pictures.isEmpty, "底片也清空")
     camera.startReplay()
     check(camera.replay == nil, "沒有畫面時不會開啟回放")
-    camera.saveRecentFrames(duration: 5)
+    camera.saveJustSeen(seconds: 5)
     check(!camera.isSaving, "停止後沒有畫面可存，不會進入儲存中")
     bag.removeAll()
 }

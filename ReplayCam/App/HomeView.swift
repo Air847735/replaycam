@@ -20,7 +20,7 @@ struct HomeView: View {
             .toolbar(.hidden, for: .navigationBar)
         }
         .fullScreenCover(isPresented: $showCamera) {
-            ContentView()
+            CaptureView()
         }
     }
 

@@ -18,6 +18,11 @@ nonisolated enum CaptureMessages {
         }
     }
 
+    /// Whether the user can fix this problem on the app's page in the Settings app.
+    static func isFixedInSettings(_ message: String) -> Bool {
+        message == permissionRefused || message == permissionProblem(for: .denied)
+    }
+
     /// Why iOS paused the camera, in the user's words.
     static func interruption(for reason: AVCaptureSession.InterruptionReason?) -> String {
         switch reason {

@@ -96,12 +96,12 @@ nonisolated final class FrameBuffer: @unchecked Sendable {
         }
     }
 
-    /// All frames at or after `startTime` (for video export).
-    func frames(since startTime: TimeInterval) -> [TimestampedFrame] {
+    /// All frames at or after `startTime`, and up to `endTime` if there is one (for saving).
+    func frames(since startTime: TimeInterval, until endTime: TimeInterval = .infinity) -> [TimestampedFrame] {
         lock.withLock {
-            let idx = lowerBound(for: startTime)
-            guard idx < frames.count else { return [] }
-            return Array(frames[idx...])
+            let first = lowerBound(for: startTime), end = lowerBound(for: endTime)
+            guard first < end else { return [] }
+            return Array(frames[first..<end])
         }
     }
 

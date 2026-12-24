@@ -161,14 +161,21 @@ struct FrameStepButtons<Playback: RangePlayback>: View {
         layout {
             stepButton("backward.frame.fill", label: "往前一格", by: -1)
             Button { playback.togglePlayback() } label: {
-                Image(systemName: playback.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 22, weight: .semibold))
-                    .contentTransition(.symbolEffect(.replace))
-                    .frame(width: Theme.touchSize, height: Theme.touchSize)
-                    .background(Theme.videoFill, in: Circle())
-                    .contentShape(Circle())
+                Group {
+                    if playback.isWaiting {
+                        ProgressView().tint(Theme.videoInk)
+                    } else {
+                        Image(systemName: playback.isPlaying ? "pause.fill" : "play.fill")
+                            .font(.system(size: 22, weight: .semibold))
+                            .contentTransition(.symbolEffect(.replace))
+                    }
+                }
+                .frame(width: Theme.touchSize, height: Theme.touchSize)
+                .background(Theme.videoFill, in: Circle())
+                .contentShape(Circle())
             }
             .accessibilityLabel(playback.isPlaying ? "暫停" : "播放")
+            .accessibilityValue(playback.isWaiting ? "等待中" : "")
             stepButton("forward.frame.fill", label: "往後一格", by: 1)
         }
         .buttonStyle(PressedStyle())

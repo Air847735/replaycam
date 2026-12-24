@@ -65,8 +65,9 @@ struct AngleChart: View {
                         .background(.black.opacity(0.45))
                         .offset(y: y(degrees, scale, area) - 14)
                 }
+                // Not before the end of the analysis: until then they would jump about.
                 ForEach(Array(sides.enumerated()), id: \.offset) { _, side in
-                    if let extent = side.0.extent(in: playback.range) {
+                    if analysis.isFinished, let extent = side.0.extent(in: playback.range) {
                         dot(at: extent.smallest, side.1, scale, area)
                         dot(at: extent.largest, side.1, scale, area)
                     }
@@ -75,7 +76,7 @@ struct AngleChart: View {
                     .offset(x: x(playback.position, area) - 1)
             }
             .contentShape(Rectangle())
-            .onDrag(including: analysis.isFinished ? .all : .none) { touch in
+            .onDrag { touch in
                 if !isDragging { isDragging = true; playback.beginDrag(.playhead) }
                 playback.drag(.playhead, to: playback.duration * Double(touch.location.x / max(1, area.width)))
             } ended: {

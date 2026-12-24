@@ -56,6 +56,8 @@ protocol RangePlayback: ObservableObject {
     /// The moment on screen.
     var position: Double { get }
     var isPlaying: Bool { get }
+    /// Meant to be playing, but the footage is not ready that far.
+    var isWaiting: Bool { get }
     var speed: PlaybackSpeed { get set }
     var stripPictures: [StripPicture] { get }
 
@@ -67,4 +69,8 @@ protocol RangePlayback: ObservableObject {
     func beginDrag(_ part: RangeStripPart)
     func drag(_ part: RangeStripPart, to time: Double)
     func endDrag(_ part: RangeStripPart)
+}
+
+extension RangePlayback {
+    var isWaiting: Bool { false }
 }

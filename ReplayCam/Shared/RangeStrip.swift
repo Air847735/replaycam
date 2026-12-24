@@ -9,6 +9,8 @@ import SwiftUI
 struct RangeStrip<Playback: RangePlayback>: View {
     @ObservedObject var playback: Playback
     var isMirrored = false
+    /// Up to where the footage is ready, if the rest is still being worked on.
+    var readyUntil: Double?
     /// Says where a moment is, for VoiceOver.
     let spokenTime: (Double) -> String
 
@@ -31,6 +33,13 @@ struct RangeStrip<Playback: RangePlayback>: View {
                     Color.black.opacity(0.62)
                         .frame(width: max(0, layout.width - layout.handleWidth - right))
                         .offset(x: right)
+                    // Nor what is not ready yet.
+                    if let readyUntil {
+                        let edge = max(left, layout.x(of: readyUntil))
+                        Color.black.opacity(0.62)
+                            .frame(width: max(0, right - edge))
+                            .offset(x: edge)
+                    }
                 }
 
                 RangeFrame(left: left, right: right, handleWidth: layout.handleWidth)
@@ -119,6 +128,8 @@ struct RangeCaption<Playback: RangePlayback>: View {
     @ObservedObject var playback: Playback
     /// While all of it is chosen, say how long that is instead of "選了".
     var tellsWhole = false
+    /// Said instead of how long it is.
+    var note: String?
     /// How a moment is written.
     let momentText: (Double) -> String
 
@@ -127,7 +138,9 @@ struct RangeCaption<Playback: RangePlayback>: View {
         HStack {
             RangeEdgeText(playback: playback, edge: .start, momentText: momentText)
             Spacer()
-            if tellsWhole, playback.range == playback.limits {
+            if let note {
+                Text(note)
+            } else if tellsWhole, playback.range == playback.limits {
                 Text("共 \(length)")
             } else {
                 Text("選了 \(length)").fontWeight(.semibold).foregroundStyle(Theme.accent)

@@ -11,6 +11,8 @@ final class PoseAnalysis: ObservableObject {
     /// 0…1
     @Published private(set) var progress = 0.0
     @Published private(set) var isFinished = false
+    /// How much of the video has its skeleton already; nil once all of it has.
+    @Published private(set) var ready: ReadyFootage? = ReadyFootage()
 
     var foundSomebody: Bool { frames.contains { !$0.poses.isEmpty } }
 
@@ -23,6 +25,7 @@ final class PoseAnalysis: ObservableObject {
         guard !isFinished else { return }
         frames = []
         curves = AngleCurves()
+        ready = ReadyFootage()
         let found = await analyzer.analyze(url: url, progress: { [weak self] value in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.progress = value } }
         }, analysed: { [weak self] frame in
@@ -32,6 +35,7 @@ final class PoseAnalysis: ObservableObject {
         frames = found
         curves = AngleCurves(found)
         progress = 1
+        ready = nil
         isFinished = true
     }
 
@@ -39,5 +43,6 @@ final class PoseAnalysis: ObservableObject {
         guard !isFinished else { return }
         frames.append(frame)
         curves.add(frame)
+        ready?.reach(frame.time, at: ProcessInfo.processInfo.systemUptime)
     }
 }

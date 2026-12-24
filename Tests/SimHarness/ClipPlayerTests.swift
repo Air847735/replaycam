@@ -91,6 +91,56 @@ private func wait(upTo seconds: Double, until condition: () -> Bool) async {
     while CACurrentMediaTime() < end, !condition() { try? await Task.sleep(for: .milliseconds(10)) }
 }
 
+/// When a video may play while the skeleton analysis is still going through it.
+func testReadyFootage() {
+    print("\n— 邊分析邊播放：什麼時候開始播 —")
+    typealias Outcome = (begins: Double, waits: Int, isAhead: Bool)
+
+    /// An analysis of ten pictures per second of video, and a player that follows it by the
+    /// rule. `pace`: how many seconds of video get analysed in a second.
+    func watch(_ seconds: Double, speed: Double = 1, pace: (_ moment: Double, _ isPlaying: Bool) -> Double) -> Outcome {
+        var ready = ReadyFootage(), clock = 0.0, analysed = 0.0, pictures = 0
+        var position = 0.0, isPlaying = false, outcome: Outcome = (-1, 0, false)
+        let tick = 1.0 / 240
+        while position < seconds, clock < 600 {
+            analysed = min(seconds, analysed + pace(analysed, isPlaying) * tick)
+            while Double(pictures) / 10 <= min(seconds, analysed + 1e-9) {
+                ready.reach(Double(pictures) / 10, at: clock)
+                pictures += 1
+            }
+            if isPlaying {
+                position += speed * tick
+                if position > ready.until + 2 * tick, ready.until < seconds { outcome.isAhead = true }
+                if position >= ready.until, ready.until < seconds { isPlaying = false; outcome.waits += 1 }
+            } else if ready.lasts(from: position, to: seconds, at: speed) {
+                isPlaying = true
+                if outcome.begins < 0 { outcome.begins = clock }
+            }
+            clock += tick
+        }
+        return outcome
+    }
+    func says(_ outcome: Outcome) -> String { "等 \(String(format: "%.1f", outcome.begins)) 秒開始，中途停 \(outcome.waits) 次" }
+
+    let fast = watch(10) { _, _ in 3 }
+    check(fast.begins > 0 && fast.begins < 0.2 && fast.waits == 0 && !fast.isAhead, "分析比播放快三倍：幾乎馬上開始播，一路不停（\(says(fast))）")
+    let equal = watch(10) { _, isPlaying in isPlaying ? 0.85 : 1 }
+    check((1...2.5).contains(equal.begins) && equal.waits == 0, "分析和播放差不多快，播放時分析還會再慢一點：先等一下，之後一路不停（\(says(equal))）")
+    let slow = watch(10) { _, _ in 0.5 }
+    check((10...13).contains(slow.begins) && slow.waits == 0, "分析只有播放的一半快：等到能一口氣播完才開始，比等全部分析完（20 秒）早（\(says(slow))）")
+    let tired = watch(10) { moment, _ in moment < 3 ? 2 : 0.3 }
+    check(tired.begins < 0.5 && tired.waits == 1 && !tired.isAhead, "分析中途突然變慢：停下來等一次，不會播到沒有骨架的地方（\(says(tired))）")
+    let slowMotion = watch(10, speed: 0.25) { _, _ in 0.5 }
+    check(slowMotion.begins < 1 && slowMotion.waits == 0, "慢動作播放：分析慢也幾乎不用等（\(says(slowMotion))）")
+
+    var ready = ReadyFootage()
+    check(!ready.lasts(from: 0, to: 10, at: 1), "什麼都還沒分析：不播")
+    for index in 0...30 { ready.reach(Double(index) / 10, at: Double(index) * 0.4) }
+    check(ready.until == 3 && abs(ready.pace - 0.25) < 1e-9 && ready.lasts(from: 1, to: 2.5, at: 1) && !ready.lasts(from: 1, to: 9, at: 1),
+          "選的那一段已經分析過：馬上能播，不管後面還有多少")
+    check(!ready.lasts(from: 5, to: 5.5, at: 1), "跳到還沒分析的地方：等分析走到那裡")
+}
+
 @MainActor
 func testClipPlayer() async {
     print("\n— 播放器：播放、選一段、逐格 —")
@@ -183,24 +233,68 @@ func testClipPlayer() async {
     try? await Task.sleep(for: .milliseconds(150))
     check(!playback.isPlaying && playback.player.rate == 0, "頁面關掉之後才來的「播放」沒有作用，不會在背景播出聲音")
 
-    // ── Ready, but waiting: the analysis page ──
-    let waiting = ClipPlayer(url: url)
-    waiting.start(playing: false)
-    await wait(upTo: 3) { waiting.stripPictures.count == ClipPlayer.stripCount }
-    check(waiting.duration > 0 && !waiting.isPlaying && waiting.position == 0, "骨架分析期間：影片和底片條先準備好，但還不播放")
-    waiting.play()
-    await wait(upTo: 1) { waiting.position > 0.1 }
-    check(waiting.isPlaying && waiting.position > 0.1, "分析完才開始播")
-    let waitingShown = ShownPicture(waiting.player)
-    waiting.jump(to: 2.5)
-    let jumped = await waitingShown.becomes(75)
-    check(jumped && !waiting.isPlaying && waiting.position == 2.5, "跳到某個時間並停住（實際第 \(waitingShown.number) 格）")
-    waiting.stop()
+    // ── While the skeleton analysis is still going through the video ──
+    let following = ClipPlayer(url: url)
+    var ready = ReadyFootage()
+    following.ready = ready
+    following.start()
+    await wait(upTo: 3) { following.stripPictures.count == ClipPlayer.stripCount }
+    check(following.duration > 0 && following.isPlaying && following.isWaiting && following.position == 0 && following.player.rate == 0,
+          "骨架分析剛開始：影片和底片條先準備好，停在第一張等")
+    var furthest = -9.0      // how far the video ever got ahead of the analysis
+    /// The analysis gets on as far as `moment`, about twice as fast as the video plays.
+    func analyse(until moment: Double) async {
+        while ready.until < moment - 0.001 {
+            ready.reach(ready.until + 0.1, at: CACurrentMediaTime())
+            following.ready = ready
+            try? await Task.sleep(for: .milliseconds(50))
+            furthest = max(furthest, following.position - ready.until)
+        }
+    }
+    ready.reach(0, at: CACurrentMediaTime())
+    await analyse(until: 1.2)
+    let beganEarly = following.position > 0.1 && !following.isWaiting && following.player.rate == 1
+    check(beganEarly, "分析跑在前面，影片就開始以正常速度播，不用等分析完（分析到 1.2 秒時播到 \(String(format: "%.2f", following.position)) 秒）")
+    await wait(upTo: 2) { following.isWaiting }
+    try? await Task.sleep(for: .milliseconds(100))
+    check(following.isWaiting && following.isPlaying && following.player.rate == 0 && (1.19...1.26).contains(following.position),
+          "分析卡住了：影片播到有骨架的地方就停下來等（停在 \(String(format: "%.2f", following.position)) 秒）")
+    await analyse(until: 3)
+    await wait(upTo: 2) { following.position > 1.5 }
+    check(!following.isWaiting && following.position > 1.5 && furthest < 0.06, "分析又往前走了：自己接著播，從來沒有超過分析（最多 \(String(format: "%.2f", furthest)) 秒）")
+    following.beginDrag(.playhead); following.drag(.playhead, to: 3.5); following.endDrag(.playhead)
+    let followingShown = ShownPicture(following.player)
+    let sawAhead = await followingShown.becomes(105)
+    check(sawAhead && following.isWaiting && following.position == 3.5, "拉到還沒分析的地方：看得到那一格，在那裡等（實際第 \(followingShown.number) 格）")
+    following.ready = nil
+    await wait(upTo: 1) { following.position > 3.6 }
+    check(!following.isWaiting && following.position > 3.6, "分析完成：從那裡接著播")
+    following.jump(to: 2.5)
+    let jumped = await followingShown.becomes(75)
+    check(jumped && !following.isPlaying && following.position == 2.5, "跳到某個時間並停住（實際第 \(followingShown.number) 格）")
+    following.stop()
+
+    func waitingPlayer() async -> ClipPlayer {
+        let player = ClipPlayer(url: url)
+        player.ready = ReadyFootage()
+        player.start()
+        await wait(upTo: 3) { player.isWaiting }
+        return player
+    }
+    let paused = await waitingPlayer(), closed = await waitingPlayer()
+    let bothWaited = paused.isWaiting && closed.isWaiting
+    paused.togglePlayback()
+    closed.stop()
+    paused.ready = nil; closed.ready = nil
+    try? await Task.sleep(for: .milliseconds(200))
+    check(bothWaited && !paused.isPlaying && !paused.isWaiting && paused.position == 0 && paused.player.rate == 0, "等待時按了暫停：分析完也不會自己播起來")
+    check(!closed.isPlaying && closed.position == 0 && closed.player.rate == 0, "等待時關掉頁面：影片不會在背景播起來")
+    paused.stop()
+
+    // ── Headphones ──
     let early = ClipPlayer(url: url)
-    early.start(playing: false)
-    early.play()
+    early.start()
     await wait(upTo: 3) { early.position > 0.1 }
-    check(early.isPlaying && early.position > 0.1, "影片還沒讀好就要播：讀好後馬上播，不會漏掉")
     func routeChanged(_ reason: AVAudioSession.RouteChangeReason) async {
         NotificationCenter.default.post(name: AVAudioSession.routeChangeNotification, object: nil,
                                         userInfo: [AVAudioSessionRouteChangeReasonKey: reason.rawValue])

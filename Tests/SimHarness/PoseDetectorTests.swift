@@ -436,21 +436,44 @@ func testPoseDetector() async {
 /// What the analysis page shows while the analysis runs, and after it.
 @MainActor
 private func testPoseAnalysis(of clip: URL, expecting analyses: [FrameAnalysis], modelPath: String) async {
-    let analysis = PoseAnalysis()
-    var frameCounts: [Int] = [], atTheStart: Set<Double> = [], isAhead = false
-    let watch = analysis.objectWillChange.receive(on: DispatchQueue.main).sink {
-        guard !analysis.isFinished else { return }
-        if frameCounts.last != analysis.frames.count { frameCounts.append(analysis.frames.count) }
-        guard let reached = analysis.frames.last?.time else { return }
-        if let shown = analysis.frame(at: 0) { atTheStart.insert(shown.time) }
-        if analysis.frame(at: reached + 0.3) != nil { isAhead = true }
+    // As on the page: the video plays while the analysis is still running ahead of it. (Every
+    // picture takes a little longer to read here, so that the analysis of this short clip is
+    // not over before the video has really begun.)
+    let analysis = PoseAnalysis(), playback = ClipPlayer(url: clip)
+    var frameCounts: [Int] = []
+    let counting = analysis.objectWillChange.receive(on: DispatchQueue.main).sink {
+        if !analysis.isFinished, frameCounts.last != analysis.frames.count { frameCounts.append(analysis.frames.count) }
     }
-    await analysis.run(on: clip, with: VideoAnalyzer(modelPath: modelPath))
-    watch.cancel()
+    playback.ready = analysis.ready
+    let link = analysis.$ready.sink { playback.ready = $0 }
+    var looks: [(clock: Double, position: Double, isFinished: Bool, hasSkeleton: Bool)] = []
+    let watching = Task {
+        while !Task.isCancelled {
+            let position = playback.position
+            if position > 0 {
+                looks.append((ProcessInfo.processInfo.systemUptime, position, analysis.isFinished, analysis.frame(at: position)?.poses.isEmpty == false))
+            }
+            if position > 1.85 { break }
+            try? await Task.sleep(for: .milliseconds(8))
+        }
+    }
+    playback.start()
+    await analysis.run(on: clip, with: VideoAnalyzer(modelPath: modelPath, read: { generator, time in
+        Thread.sleep(forTimeInterval: 0.04)
+        return try generator.copyCGImage(at: time, actualTime: nil)
+    }))
+    let end = Date().addingTimeInterval(4)
+    while (looks.last?.position ?? 0) <= 1.85, Date() < end { try? await Task.sleep(for: .milliseconds(20)) }
+    watching.cancel(); link.cancel(); counting.cancel(); playback.stop()
+
     check(frameCounts.count > analyses.count / 2 && zip(frameCounts, frameCounts.dropFirst()).allSatisfy { $0 < $1 },
           "分析中：結果一張一張跟著出來（看到 \(frameCounts.count) 次更新）")
-    check(atTheStart == [0] && !isAhead,
-          "分析中：影片停在開頭，骨架和角度一直是開頭那一張的，不會跟著分析往前跑；還沒分析到的地方沒有骨架")
+    let playedBefore = looks.last { !$0.isFinished }?.position ?? 0
+    check(playedBefore > 0.2, "邊分析邊播放：分析完成時，影片已經播到 \(String(format: "%.1f", playedBefore)) 秒")
+    let hurried = zip(looks, looks.dropFirst()).filter { $1.position - $0.position > $1.clock - $0.clock + 0.08 || $1.position < $0.position }.count
+    check(looks.count > 40 && (looks.last?.position ?? 0) > 1.85 && hurried == 0,
+          "從頭到尾只播一次，用正常速度，沒有快轉、沒有跳回開頭（看了 \(looks.count) 次）")
+    check(looks.allSatisfy(\.hasSkeleton), "播到哪裡，那裡就已經有骨架")
     check(analysis.isFinished && analysis.progress == 1 && analysis.foundSomebody
           && analysis.frames.map(\.time) == analyses.map(\.time)
           && analysis.curves[.leftKnee] == AngleSeries(.leftKnee, in: analysis.frames), "分析完：結果完整，曲線也是用完整的結果算的")

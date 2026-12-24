@@ -1,12 +1,11 @@
 import SwiftUI
 
 /// The analysis of one clip: the video with the skeleton over it and the angles of the
-/// joints below. While the analysis runs, the video stands still on its first picture; only
-/// the progress moves on, and the curves grow. Then the video plays from the beginning, with
-/// the same strip and buttons as in the player.
+/// joints below, with the same strip and buttons as in the player.
 ///
-/// The pictures being analysed are not shown on purpose: the analysis is faster than the
-/// video, so they looked like the whole video being played too fast once.
+/// The video plays at its normal speed while the analysis is still running ahead of it; what
+/// has not been analysed yet is dark on the strip. The pictures being analysed are not shown
+/// on purpose: they looked like the whole video being played too fast once.
 struct PoseAnalysisResultView: View {
     let clip: SavedClip
 
@@ -32,17 +31,14 @@ struct PoseAnalysisResultView: View {
         VideoScreen(controlsVisible: controlsVisible) { isWide, size, insets in
             if isWide { wideLayout(size: size, insets: insets) } else { tallLayout(size: size, insets: insets) }
         }
-        // The film strip is there from the beginning; the video waits for the analysis.
-        .onAppear { playback.start(playing: false) }
+        .onAppear {
+            playback.ready = analysis.ready
+            playback.start()
+        }
         .onDisappear { playback.stop() }
         .onReceive(playback.$videoSize) { if let size = $0 { aspect = size.aspect } }
-        .task {
-            await analysis.run(on: clip.url)
-            // Closed while the analysis ran: now nothing may start to play — an imported
-            // video has sound, and there would be no page to stop it on.
-            guard !Task.isCancelled else { return }
-            playback.play()
-        }
+        .onReceive(analysis.$ready) { playback.ready = $0 }
+        .task { await analysis.run(on: clip.url) }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { playback.resumeAfterInterruption() }
         }
@@ -64,14 +60,8 @@ struct PoseAnalysisResultView: View {
             if controlsVisible {
                 VStack(spacing: 10) {
                     VStack(spacing: 6) {
-                        Group {
-                            if analysis.isFinished {
-                                PlaybackControls(playback: playback, timeText: TimeFormat.exact)
-                            } else {
-                                AnalysisProgress(progress: analysis.progress)
-                            }
-                        }
-                        .padding(.horizontal, Theme.pageMargin)
+                        PlaybackControls(playback: playback, timeText: TimeFormat.exact)
+                            .padding(.horizontal, Theme.pageMargin)
                         strip
                         caption
                     }
@@ -98,7 +88,7 @@ struct PoseAnalysisResultView: View {
                 VStack(spacing: 8) {
                     closeButton
                     Spacer(minLength: 0)
-                    if analysis.isFinished { SpeedPicker(playback: playback, isVertical: true) }
+                    SpeedPicker(playback: playback, isVertical: true)
                 }
                 .frame(width: 64)
                 .transition(.opacity)
@@ -112,11 +102,7 @@ struct PoseAnalysisResultView: View {
             }
             if controlsVisible {
                 VStack(spacing: 8) {
-                    if analysis.isFinished {
-                        PlaybackControls(playback: playback, showsSpeed: false, timeText: TimeFormat.exact)
-                    } else {
-                        AnalysisProgress(progress: analysis.progress)
-                    }
+                    PlaybackControls(playback: playback, showsSpeed: false, timeText: TimeFormat.exact)
                     AnglePanel(playback: playback, analysis: analysis, opened: $openedJoint)
                         .frame(maxHeight: AnglePanel.height(rows: 100))
                         .layoutPriority(1)
@@ -146,27 +132,16 @@ struct PoseAnalysisResultView: View {
     }
 
     private var strip: some View {
-        Group {
-            if analysis.isFinished {
-                RangeStrip(playback: playback) { "第 \(TimeFormat.exact($0))" }
-            } else {
-                AnalysisStrip(playback: playback, progress: analysis.progress)
-            }
-        }
-        .frame(height: 52)
-        .padding(.horizontal, 4)
+        RangeStrip(playback: playback, readyUntil: analysis.ready?.until) { "第 \(TimeFormat.exact($0))" }
+            .frame(height: 52)
+            .padding(.horizontal, 4)
     }
 
     private var caption: some View {
-        Group {
-            if analysis.isFinished {
-                RangeCaption(playback: playback, tellsWhole: true, momentText: TimeFormat.exact)
-            } else {
-                Text("分析完成後會從頭播放").timeScaleStyle()
-            }
-        }
-        .padding(.horizontal, 20)
-        .frame(height: 18)
+        RangeCaption(playback: playback, tellsWhole: true,
+                     note: analysis.isFinished ? nil : "分析中 \(Int(analysis.progress * 100))%", momentText: TimeFormat.exact)
+            .padding(.horizontal, 20)
+            .frame(height: 18)
     }
 
     private var closeButton: some View {
@@ -188,49 +163,6 @@ private struct SkeletonOfMoment: View {
 
     var body: some View {
         PoseOverlayView(frame: analysis.frame(at: playback.position), marked: marked)
-    }
-}
-
-// MARK: - While the analysis runs
-
-private struct AnalysisProgress: View {
-    let progress: Double
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text("分析中").font(.system(size: 17, weight: .semibold))
-            Text("\(Int(progress * 100))%").font(.timeFigures(20))
-            Spacer(minLength: 0)
-        }
-        .foregroundStyle(Theme.videoInk)
-        .frame(height: Theme.touchSize)
-        .accessibilityElement(children: .combine)
-    }
-}
-
-/// The film strip, bright as far as the analysis has got. The white line waits at the
-/// beginning, where the video will start.
-private struct AnalysisStrip: View {
-    @ObservedObject var playback: ClipPlayer
-    let progress: Double
-
-    var body: some View {
-        GeometryReader { geo in
-            let layout = RangeStripLayout(width: geo.size.width, duration: playback.duration)
-            let reached = layout.handleWidth + layout.trackWidth * progress
-            ZStack(alignment: .topLeading) {
-                FilmPictures(pictures: playback.stripPictures, layout: layout, height: geo.size.height)
-                Color.black.opacity(0.62)
-                    .frame(width: max(0, layout.width - layout.handleWidth - reached))
-                    .offset(x: reached)
-                Capsule()
-                    .fill(.white)
-                    .frame(width: 4, height: geo.size.height + 8)
-                    .shadow(color: .black.opacity(0.5), radius: 2)
-                    .offset(x: layout.x(of: playback.position) - 2, y: -4)
-            }
-        }
-        .accessibilityHidden(true)
     }
 }
 

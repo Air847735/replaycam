@@ -21,11 +21,17 @@ final class ClipPlayer: RangePlayback {
     @Published private(set) var range = 0.0...0.0
     @Published private(set) var position = 0.0
     @Published private(set) var isPlaying = false
+    @Published private(set) var isWaiting = false
     @Published private(set) var stripPictures: [StripPicture] = []
     /// The file cannot be played.
     @Published private(set) var isUnreadable = false
     @Published var speed: PlaybackSpeed = .normal {
-        didSet { if isPlaying, !isSeeking { player.rate = Float(speed.rate) } }
+        didSet { run() }
+    }
+    /// How much of the video can be played already, while the skeleton analysis is still
+    /// going through it; nil: all of it. Where there is nothing yet, playback waits.
+    var ready: ReadyFootage? {
+        didSet { if isWaiting { run() } }
     }
 
     var limits: ClosedRange<Double> { 0...duration }
@@ -35,7 +41,6 @@ final class ClipPlayer: RangePlayback {
     /// How long one picture of the video lasts.
     private var frameSeconds = 1.0 / 30
     private var playsAfterDrag = false
-    private var playsWhenLoaded = false
     private var loading: Task<Void, Never>?
     private var timeObserver: Any?
     private var observers: [NSObjectProtocol] = []
@@ -50,11 +55,10 @@ final class ClipPlayer: RangePlayback {
 
     // MARK: - Beginning and end
 
-    /// Reads the file and begins to play — or, with `playing: false`, waits for `play()`.
+    /// Reads the file and begins to play.
     /// Call `stop()` when the page is closed; after that nothing plays any more.
-    func start(playing: Bool = true) {
+    func start() {
         guard timeObserver == nil else { return }
-        playsWhenLoaded = playing
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 60), queue: .main) { [weak self] time in
             MainActor.assumeIsolated { self?.playerReached(time.seconds) }
         }
@@ -101,7 +105,7 @@ final class ClipPlayer: RangePlayback {
             range = limits
             player.replaceCurrentItem(with: AVPlayerItem(asset: asset))
         }
-        if playsWhenLoaded { play() }
+        play()
         if stripPictures.count < Self.stripCount { await makeStrip(from: asset) }
     }
 
@@ -128,8 +132,8 @@ final class ClipPlayer: RangePlayback {
     // MARK: - Playing
 
     func play() {
-        // Not loaded yet: as soon as it is. Page closed: not at all.
-        guard duration > 0, timeObserver != nil else { playsWhenLoaded = true; return }
+        // Not loaded yet: it begins by itself then. Page closed: not at all.
+        guard duration > 0, timeObserver != nil else { return }
         isPlaying = true
         // Playback ends by itself at the end of the stretch; then `cameToEnd` goes round.
         player.currentItem?.forwardPlaybackEndTime =
@@ -137,15 +141,23 @@ final class ClipPlayer: RangePlayback {
         if position < range.lowerBound || position >= range.upperBound - frameSeconds / 2 {
             position = range.lowerBound
             show(position)
-        } else if !isSeeking {
-            player.rate = Float(speed.rate)
+        } else {
+            run()
         }
+    }
+
+    /// If the video is meant to be playing, lets it run — or wait, if it is not ready far enough.
+    private func run() {
+        guard isPlaying, !isSeeking else { return }
+        isWaiting = ready?.lasts(from: position, to: range.upperBound, at: speed.rate) == false
+        player.rate = isWaiting ? 0 : Float(speed.rate)
     }
 
     func pause() {
         player.pause()
         if isPlaying { position = shownTime }
         isPlaying = false
+        isWaiting = false
     }
 
     /// The moment whose picture is on screen. `position` can be a picture or two behind:
@@ -162,7 +174,7 @@ final class ClipPlayer: RangePlayback {
 
     /// iOS stops the video when the app is left. Goes on when the user comes back.
     func resumeAfterInterruption() {
-        if isPlaying, !isSeeking { player.rate = Float(speed.rate) }
+        run()
     }
 
     func step(by count: Int) {
@@ -185,6 +197,7 @@ final class ClipPlayer: RangePlayback {
     private func playerReached(_ time: Double) {
         guard isPlaying, !isSeeking else { return }
         position = time.clamped(to: range)
+        if !isWaiting, let ready, position >= ready.until, ready.until < range.upperBound { run() }
     }
 
     private func cameToEnd() {
@@ -244,7 +257,7 @@ final class ClipPlayer: RangePlayback {
     private func finishedSeeking(to time: Double) {
         isSeeking = false
         if let wantedTime, wantedTime != time { show(wantedTime) }
-        else if isPlaying { player.rate = Float(speed.rate) }
+        else { run() }
     }
 }
 

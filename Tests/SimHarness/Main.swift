@@ -20,6 +20,7 @@ struct Harness {
             testFrameTiming()
             testRangeStrip()
             testReplayMath()
+            testReadyFootage()
             testCaptureMessages()
             testAngleSeries()
             testJointAngles()

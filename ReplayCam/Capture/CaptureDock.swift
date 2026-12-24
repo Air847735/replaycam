@@ -78,29 +78,23 @@ struct CaptureTimeline: View {
                 }
             }
             .contentShape(Rectangle())
-            .gesture(openByTouch(width: geo.size.width),
-                     including: camera.replay == nil || isOpening ? .gesture : .subviews)
-        }
-        .frame(height: Self.stripHeight)
-        .padding(.horizontal, Self.stripMargin)
-    }
-
-    private func openByTouch(width: CGFloat) -> some Gesture {
-        DragGesture(minimumDistance: 0)
-            .onChanged { touch in
+            // Touching the running strip opens a replay at that point.
+            .onDrag(including: camera.replay == nil || isOpening ? .gesture : .subviews) { touch in
                 if !isOpening {
                     camera.startReplay()
                     guard let replay = camera.replay else { return }
                     isOpening = true
                     replay.beginDrag(.playhead)
                 }
-                let layout = RangeStripLayout(width: width, duration: camera.bufferSeconds)
+                let layout = RangeStripLayout(width: geo.size.width, duration: camera.bufferSeconds)
                 camera.replay?.select(from: layout.time(atX: touch.location.x))
-            }
-            .onEnded { _ in
+            } ended: {
                 if isOpening { camera.replay?.endDrag(.playhead) }
                 isOpening = false
             }
+        }
+        .frame(height: Self.stripHeight)
+        .padding(.horizontal, Self.stripMargin)
     }
 
     // MARK: Scale

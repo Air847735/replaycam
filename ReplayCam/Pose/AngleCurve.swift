@@ -75,18 +75,13 @@ struct AngleChart: View {
                     .offset(x: x(analysis.isFinished ? playback.position : analysis.frames.last?.time ?? 0, area) - 1)
             }
             .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { touch in
-                        if !isDragging { isDragging = true; playback.beginDrag(.playhead) }
-                        playback.drag(.playhead, to: playback.duration * Double(touch.location.x / max(1, area.width)))
-                    }
-                    .onEnded { _ in
-                        isDragging = false
-                        playback.endDrag(.playhead)
-                    },
-                including: analysis.isFinished ? .all : .none
-            )
+            .onDrag(including: analysis.isFinished ? .all : .none) { touch in
+                if !isDragging { isDragging = true; playback.beginDrag(.playhead) }
+                playback.drag(.playhead, to: playback.duration * Double(touch.location.x / max(1, area.width)))
+            } ended: {
+                isDragging = false
+                playback.endDrag(.playhead)
+            }
         }
         .accessibilityElement()
         .accessibilityLabel("\(pair.name)的角度曲線")

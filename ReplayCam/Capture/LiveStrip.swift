@@ -120,16 +120,14 @@ struct DelayMarker: View {
                 .frame(width: Self.width, height: geo.size.height)
                 .contentShape(Rectangle())
                 .offset(x: center - half)
-                .gesture(
-                    DragGesture(minimumDistance: 2, coordinateSpace: .global)
-                        .onChanged { touch in
-                            let from = pulledFrom ?? delay
-                            pulledFrom = from
-                            let time = layout.time(atX: layout.x(of: window - from) + touch.translation.width)
-                            delay = CaptureScreenMath.delay(atStripTime: time, window: window, limits: limits)
-                        }
-                        .onEnded { _ in pulledFrom = nil }
-                )
+                .onDrag(minimumDistance: 2, in: .global) { touch in
+                    let from = pulledFrom ?? delay
+                    pulledFrom = from
+                    let time = layout.time(atX: layout.x(of: window - from) + touch.translation.width)
+                    delay = CaptureScreenMath.delay(atStripTime: time, window: window, limits: limits)
+                } ended: {
+                    pulledFrom = nil
+                }
                 .animation(.easeOut(duration: 0.12), value: delay)
         }
         .sensoryFeedback(.selection, trigger: delay)

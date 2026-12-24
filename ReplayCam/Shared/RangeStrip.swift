@@ -46,24 +46,20 @@ struct RangeStrip<Playback: RangePlayback>: View {
                     .offset(x: layout.x(of: playback.position) - 2, y: -4)
             }
             .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { touch in
-                        let current: RangeStripDrag
-                        if let drag {
-                            current = drag
-                        } else {
-                            current = RangeStripDrag(touchX: touch.startLocation.x, range: playback.range, layout: layout)
-                            drag = current
-                            playback.beginDrag(current.part)
-                        }
-                        playback.drag(current.part, to: current.time(atX: touch.location.x, layout: layout))
-                    }
-                    .onEnded { _ in
-                        if let drag { playback.endDrag(drag.part) }
-                        drag = nil
-                    }
-            )
+            .onDrag { touch in
+                let current: RangeStripDrag
+                if let drag {
+                    current = drag
+                } else {
+                    current = RangeStripDrag(touchX: touch.startLocation.x, range: playback.range, layout: layout)
+                    drag = current
+                    playback.beginDrag(current.part)
+                }
+                playback.drag(current.part, to: current.time(atX: touch.location.x, layout: layout))
+            } ended: {
+                if let drag { playback.endDrag(drag.part) }
+                drag = nil
+            }
             .overlay { spokenParts(layout: layout, height: height) }
         }
         .sensoryFeedback(.impact(weight: .light), trigger: drag?.part) { _, new in new != nil }

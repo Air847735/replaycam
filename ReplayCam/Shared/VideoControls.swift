@@ -219,6 +219,54 @@ struct SpeedPicker<Playback: RangePlayback>: View {
     }
 }
 
+// MARK: - Dragging
+
+extension View {
+    /// A drag with one finger that always comes to an end: `ended` is called exactly once
+    /// for every drag `moved` was called for.
+    ///
+    /// SwiftUI's own `onEnded` is not called when iOS takes the touch away — a call comes
+    /// in, the app is left — and whatever was waiting for the finger to be lifted would wait
+    /// forever.
+    func onDrag(minimumDistance: CGFloat = 0, in space: CoordinateSpace = .local, including mask: GestureMask = .all,
+                moved: @escaping (DragGesture.Value) -> Void, ended: @escaping () -> Void) -> some View {
+        modifier(DragModifier(minimumDistance: minimumDistance, space: space, mask: mask, moved: moved, ended: ended))
+    }
+}
+
+private struct DragModifier: ViewModifier {
+    let minimumDistance: CGFloat
+    let space: CoordinateSpace
+    let mask: GestureMask
+    let moved: (DragGesture.Value) -> Void
+    let ended: () -> Void
+
+    /// Goes back to false by itself, also when the touch is taken away.
+    @GestureState private var isDown = false
+    @State private var isMoving = false
+
+    func body(content: Content) -> some View {
+        content
+            .gesture(
+                DragGesture(minimumDistance: minimumDistance, coordinateSpace: space)
+                    .updating($isDown) { _, isDown, _ in isDown = true }
+                    .onChanged { touch in
+                        if !isMoving { isMoving = true }
+                        moved(touch)
+                    }
+                    .onEnded { _ in finish() },
+                including: mask
+            )
+            .onChange(of: isDown) { _, isDown in if !isDown { finish() } }
+    }
+
+    private func finish() {
+        guard isMoving else { return }
+        isMoving = false
+        ended()
+    }
+}
+
 // MARK: - Playback clock
 
 extension View {

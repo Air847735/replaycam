@@ -234,13 +234,13 @@ private final class LeavingUser: @unchecked Sendable {
     private(set) var returns = 0
     init(leavesAt: Set<Int>) { self.leavesAt = leavesAt }
 
-    func read(_ generator: AVAssetImageGenerator, _ time: CMTime) throws -> CGImage {
+    func read(_ generator: AVAssetImageGenerator, _ time: CMTime) throws -> (image: CGImage, time: CMTime) {
         try lock.withLock {
             asked += 1
             if leavesAt.contains(asked) { isAway = true }
             if isAway { throw CancellationError() }
         }
-        return try generator.copyCGImage(at: time, actualTime: nil)
+        return try VideoAnalyzer.readPicture(generator, time)
     }
 
     func waitIfAway() async -> Bool {
@@ -370,7 +370,11 @@ func testPoseDetector() async {
     check(reported.last == 1.0 && zip(reported, reported.dropFirst()).allSatisfy { $0 <= $1 } && reported.count == analyses.count + 1,
           "進度由 0 逐步回報到 1")
 
+    check(analyses.allSatisfy { (0...(1.0 / 30 + 0.001)).contains($0.time - $0.pictureTime) },
+          "分析的就是那一刻看得到的那一張畫面，不是附近的另一張")
+
     await testPoseAnalysis(of: clip, expecting: analyses, modelPath: modelPath)
+    await testSpeedsOfVideo(modelPath: modelPath)
 
     // The page was closed while the analysis ran: the rest of the clip is not analysed.
     let stopLog = ProgressLog(), stopSwitch = TaskSwitch()
@@ -398,7 +402,7 @@ func testPoseDetector() async {
     // A part of the file cannot be read although the user is here.
     let holed = await VideoAnalyzer(modelPath: modelPath, read: { generator, time in
         if (0.7...1.3).contains(time.seconds) { throw CancellationError() }
-        return try generator.copyCGImage(at: time, actualTime: nil)
+        return try VideoAnalyzer.readPicture(generator, time)
     }, waitIfAway: { false }).analyze(url: clip) { _ in }
     check(holed.map(\.time) == analyses.map(\.time).filter { !(0.7...1.3).contains($0) } && holed.count > 10
           && holed.nearest(to: 1.0) == nil && holed.nearest(to: 0.65) != nil,
@@ -433,6 +437,27 @@ func testPoseDetector() async {
     try? FileManager.default.removeItem(at: bogus); try? FileManager.default.removeItem(at: clip)
 }
 
+/// Somebody slides through the picture at a known speed: from the video to metres per second.
+private func testSpeedsOfVideo(modelPath: String) async {
+    let size = CGSize(width: 720, height: 1280), height: CGFloat = 0.42, seconds = 1.2
+    let pixelsPerMetre = Double(height * size.height) / 1.7
+    let from = 0.18, to = 0.82, speed = (to - from) * Double(size.width) / pixelsPerMetre / seconds
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("speed.mp4")
+    defer { try? FileManager.default.removeItem(at: url) }
+    let times = (0..<Int(seconds * 30)).map { Double($0) / 30 }
+    do {
+        try await makeTestVideo(at: url, size: size, frameTimes: times, endTime: seconds) { index, ctx, size in
+            let figure = DrawnFigure.standing(centreX: from + (to - from) * times[index] / seconds, top: 0.3, height: height, pictureSize: size)
+            ctx.translateBy(x: 0, y: size.height); ctx.scaleBy(x: 1, y: -1)
+            ctx.draw(figure.image(size: size), in: CGRect(origin: .zero, size: size))
+        }
+    } catch { check(false, "測試影片寫得出來（\(error)）"); return }
+    let curves = ReadingCurves(await VideoAnalyzer(modelPath: modelPath).analyze(url: url) { _ in })
+    let averages = JointPair.allCases.flatMap { [$0.left, $0.right] }.map { curves[Reading(measure: .speed, joint: $0)].extent(in: 0...seconds)?.average ?? 0 }
+    print("    真正的速度是每秒 \(String(format: "%.2f", speed)) 公尺，量到的（12 個部位）：\(averages.map { String(format: "%.2f", $0) }.joined(separator: " "))")
+    check(averages.allSatisfy { abs($0 / speed - 1) < 0.15 }, "人以已知的速度橫越畫面：每個部位量到的平均速度，和真正的差不到 15%")
+}
+
 /// What the analysis page shows while the analysis runs, and after it.
 @MainActor
 private func testPoseAnalysis(of clip: URL, expecting analyses: [FrameAnalysis], modelPath: String) async {
@@ -460,7 +485,7 @@ private func testPoseAnalysis(of clip: URL, expecting analyses: [FrameAnalysis],
     playback.start()
     await analysis.run(on: clip, with: VideoAnalyzer(modelPath: modelPath, read: { generator, time in
         Thread.sleep(forTimeInterval: 0.04)
-        return try generator.copyCGImage(at: time, actualTime: nil)
+        return try VideoAnalyzer.readPicture(generator, time)
     }))
     let end = Date().addingTimeInterval(4)
     while (looks.last?.position ?? 0) <= 1.85, Date() < end { try? await Task.sleep(for: .milliseconds(20)) }
@@ -476,7 +501,7 @@ private func testPoseAnalysis(of clip: URL, expecting analyses: [FrameAnalysis],
     check(looks.allSatisfy(\.hasSkeleton), "播到哪裡，那裡就已經有骨架")
     check(analysis.isFinished && analysis.progress == 1 && analysis.foundSomebody
           && analysis.frames.map(\.time) == analyses.map(\.time)
-          && analysis.curves[.leftKnee] == AngleSeries(.leftKnee, in: analysis.frames), "分析完：結果完整，曲線也是用完整的結果算的")
+          && Reading.all.allSatisfy { analysis.curves[$0] == ReadingCurves(analysis.frames)[$0] }, "分析完：結果完整，曲線也是用完整的結果算的")
     check(analysis.frame(at: 1.04)?.time == analyses.nearest(to: 1.04)?.time, "分析完：顯示的是影片目前時間的那一張")
 
     let closed = PoseAnalysis()

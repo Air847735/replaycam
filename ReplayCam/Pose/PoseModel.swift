@@ -24,10 +24,23 @@ nonisolated struct PoseResult {
 
 /// Everything known about one analysed frame of a clip.
 nonisolated struct FrameAnalysis {
+    /// The moment of the video that was looked at.
     let time: Double
+    /// When the picture seen at that moment began: `time` or a little earlier. From one
+    /// analysed picture to the next this is not always the same step, which speeds have to
+    /// be measured with.
+    let pictureTime: Double
     let poses: [PoseResult]
     let angles: [JointAngle]
     let imageSize: CGSize
+
+    init(time: Double, pictureTime: Double? = nil, poses: [PoseResult], angles: [JointAngle], imageSize: CGSize) {
+        self.time = time
+        self.pictureTime = pictureTime ?? time
+        self.poses = poses
+        self.angles = angles
+        self.imageSize = imageSize
+    }
 }
 
 /// The body joints, in COCO-17 order. `rawValue` is the index into `PoseResult.keypoints`.
@@ -55,6 +68,49 @@ nonisolated extension CocoKeypoint {
             return .right
         case .nose:
             return .center
+        }
+    }
+}
+
+/// The same joint on both sides of the body, from the top of the body to the bottom.
+///
+/// The raw values are part of the user's saved settings (see `ReadingChoice`): do not rename them.
+nonisolated enum JointPair: String, CaseIterable, Identifiable {
+    case shoulder, elbow, wrist, hip, knee, ankle
+
+    var id: Self { self }
+
+    var name: String {
+        switch self {
+        case .shoulder: return "肩膀"
+        case .elbow:    return "手肘"
+        case .wrist:    return "手腕"
+        case .hip:      return "髖部"
+        case .knee:     return "膝蓋"
+        case .ankle:    return "腳踝"
+        }
+    }
+
+    /// The person's own left and right.
+    var left: CocoKeypoint {
+        switch self {
+        case .shoulder: return .leftShoulder
+        case .elbow:    return .leftElbow
+        case .wrist:    return .leftWrist
+        case .hip:      return .leftHip
+        case .knee:     return .leftKnee
+        case .ankle:    return .leftAnkle
+        }
+    }
+
+    var right: CocoKeypoint {
+        switch self {
+        case .shoulder: return .rightShoulder
+        case .elbow:    return .rightElbow
+        case .wrist:    return .rightWrist
+        case .hip:      return .rightHip
+        case .knee:     return .rightKnee
+        case .ankle:    return .rightAnkle
         }
     }
 }

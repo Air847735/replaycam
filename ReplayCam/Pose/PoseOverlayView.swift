@@ -1,11 +1,16 @@
 import SwiftUI
 import simd
 
-/// The skeleton over the picture it was found in, filling the same frame. If a joint is
-/// given, its angles are marked on both sides of the body, with the degrees beside them.
+/// The skeleton over the picture it was found in, filling the same frame. Joints can be marked
+/// with what was measured there: the angle or the speed, with the figure beside it.
 struct PoseOverlayView: View {
+    struct Mark {
+        let reading: Reading
+        let value: Double
+    }
+
     let frame: FrameAnalysis?
-    var marked: JointPair?
+    var marks: [Mark] = []
 
     var body: some View {
         Canvas { ctx, size in
@@ -13,14 +18,9 @@ struct PoseOverlayView: View {
             let points = pose.keypoints.map { CGPoint(x: $0.x * size.width, y: $0.y * size.height) }
             // Lines and figures grow with the picture, but not as fast.
             let scale = (min(size.width, size.height) / 260).clamped(to: 0.8...1.8).squareRoot()
-            if let marked {
-                for kind in [marked.right, marked.left] { drawWedge(of: kind, in: frame, points, scale, ctx) }
-            }
+            for mark in marks { drawWedge(of: mark, points, scale, ctx) }
             drawSkeleton(pose, points, scale, ctx)
-            if let marked {
-                drawDegrees(of: marked.right, beside: marked.left, in: frame, points, scale, size, ctx)
-                drawDegrees(of: marked.left, beside: marked.right, in: frame, points, scale, size, ctx)
-            }
+            for mark in marks { drawFigure(of: mark, points, scale, size, ctx) }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
@@ -62,47 +62,50 @@ struct PoseOverlayView: View {
         }
     }
 
-    // MARK: - Marked angles
+    // MARK: - Marks
 
     /// The angle as a filled wedge between its two bones.
-    private func drawWedge(of kind: JointAngleKind, in frame: FrameAnalysis, _ points: [CGPoint], _ scale: CGFloat, _ ctx: GraphicsContext) {
-        guard frame.angle(kind)?.isValid == true else { return }
-        let (a, corner, c) = (points[kind.joints.0.rawValue], points[kind.joints.1.rawValue], points[kind.joints.2.rawValue])
+    private func drawWedge(of mark: Mark, _ points: [CGPoint], _ scale: CGFloat, _ ctx: GraphicsContext) {
+        guard mark.reading.measure == .angle, let kind = JointAngleKind(at: mark.reading.joint) else { return }
+        let wedge = Path(angleAt: points[kind.joints.1.rawValue], between: points[kind.joints.0.rawValue],
+                         and: points[kind.joints.2.rawValue], radius: 34 * scale)
+        ctx.fill(wedge, with: .color(mark.reading.joint.side.color.opacity(0.45)))
+    }
+
+    /// The figure stands beside its joint, on the side away from the same joint on the
+    /// other half of the body. So the two never cover each other, nor the face. Where the edge
+    /// of the picture leaves too little room, it moves up, off the joint (down at the upper edge).
+    private func drawFigure(of mark: Mark, _ points: [CGPoint], _ scale: CGFloat, _ picture: CGSize, _ ctx: GraphicsContext) {
+        let side = mark.reading.joint.side
+        guard let pair = JointPair.allCases.first(where: { $0.left == mark.reading.joint || $0.right == mark.reading.joint }) else { return }
+        let joint = points[mark.reading.joint.rawValue], partner = points[(side == .left ? pair.right : pair.left).rawValue]
+        // One exactly behind the other: the left one to the right, as when facing the camera.
+        let isRightmost = joint.x == partner.x ? side == .left : joint.x > partner.x
+        let words = [mark.reading.measure.figure(mark.value), mark.reading.measure.unit].compactMap { $0 }.joined(separator: " ")
+        let text = ctx.resolve(Text(words).font(.timeFigures(15 * scale)).foregroundStyle(side.color))
+        let size = text.measure(in: CGSize(width: 200, height: 100)), gap = 9 * scale
+        let plate = CGRect(x: -size.width / 2 - 5, y: -size.height / 2 - 1, width: size.width + 10, height: size.height + 2)
+        let beside = joint.x + (isRightmost ? 1 : -1) * (plate.width / 2 + gap)
+        let x = beside.clamped(to: plate.width / 2...max(plate.width / 2, picture.width - plate.width / 2))
+        let offTheJoint = min(1, abs(x - beside) / gap) * (plate.height / 2 + gap)
+        let y = joint.y + (joint.y < plate.height + gap ? offTheJoint : -offTheJoint)
+        ctx.fill(Path(roundedRect: plate.offsetBy(dx: x, dy: y), cornerRadius: 6), with: .color(.black.opacity(0.65)))
+        ctx.draw(text, at: CGPoint(x: x, y: y))
+    }
+}
+
+nonisolated extension Path {
+    /// The angle at `corner` as a wedge between two bones, which it never reaches the end of.
+    init(angleAt corner: CGPoint, between a: CGPoint, and c: CGPoint, radius: CGFloat) {
         let start = atan2(a.y - corner.y, a.x - corner.x), end = atan2(c.y - corner.y, c.x - corner.x)
         var sweep = end - start
         if sweep > .pi { sweep -= 2 * .pi }
         if sweep < -.pi { sweep += 2 * .pi }
         let shorterBone = min(hypot(a.x - corner.x, a.y - corner.y), hypot(c.x - corner.x, c.y - corner.y))
-        var wedge = Path()
-        wedge.move(to: corner)
-        wedge.addArc(center: corner, radius: min(shorterBone * 0.4, 34 * scale), startAngle: .radians(start),
-                     endAngle: .radians(start + sweep), clockwise: sweep < 0)
-        wedge.closeSubpath()
-        ctx.fill(wedge, with: .color(kind.joints.1.side.color.opacity(0.45)))
+        self.init()
+        move(to: corner)
+        addArc(center: corner, radius: min(shorterBone * 0.4, radius), startAngle: .radians(start),
+               endAngle: .radians(start + sweep), clockwise: sweep < 0)
+        closeSubpath()
     }
-
-    /// The figure stands beside its joint, on the side away from the same joint on the
-    /// other half of the body. So the two never cover each other, nor the face.
-    private func drawDegrees(of kind: JointAngleKind, beside other: JointAngleKind, in frame: FrameAnalysis,
-                             _ points: [CGPoint], _ scale: CGFloat, _ picture: CGSize, _ ctx: GraphicsContext) {
-        guard let angle = frame.angle(kind), angle.isValid else { return }
-        let joint = points[kind.joints.1.rawValue], partner = points[other.joints.1.rawValue]
-        // One exactly behind the other: the left one to the right, as when facing the camera.
-        let isRightmost = joint.x == partner.x ? kind.joints.1.side == .left : joint.x > partner.x
-        let text = ctx.resolve(Text(AngleText.degrees(angle.degrees)).font(.timeFigures(15 * scale)).foregroundStyle(kind.joints.1.side.color))
-        let size = text.measure(in: CGSize(width: 200, height: 100))
-        let half = size.width / 2 + 5
-        let centre = CGPoint(x: (joint.x + (isRightmost ? 1 : -1) * (half + 9 * scale)).clamped(to: half...max(half, picture.width - half)),
-                             y: joint.y)
-        let plate = CGRect(x: centre.x - half, y: centre.y - size.height / 2 - 1, width: 2 * half, height: size.height + 2)
-        ctx.fill(Path(roundedRect: plate, cornerRadius: 6), with: .color(.black.opacity(0.65)))
-        ctx.draw(text, at: centre)
-    }
-}
-
-/// How angles are written.
-nonisolated enum AngleText {
-    static func degrees(_ value: Double) -> String { "\(Int(value.rounded()))°" }
-    /// A joint that was not recognised in this frame.
-    static let unknown = "—"
 }

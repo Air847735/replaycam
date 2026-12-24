@@ -14,8 +14,14 @@ actor VideoAnalyzer {
     /// faster. Joint positions are fractions of the picture, so they do not change.
     static let maxPictureSide: CGFloat = 1920
 
-    /// Takes the picture shown at a moment out of a video.
-    typealias PictureReader = @Sendable (AVAssetImageGenerator, CMTime) throws -> CGImage
+    /// Takes the picture shown at a moment out of a video, and tells when that picture began.
+    typealias PictureReader = @Sendable (AVAssetImageGenerator, CMTime) throws -> (image: CGImage, time: CMTime)
+
+    static let readPicture: PictureReader = { generator, moment in
+        var began = CMTime.zero
+        let image = try generator.copyCGImage(at: moment, actualTime: &began)
+        return (image, began)
+    }
 
     private let modelPath: String?
     private let read: PictureReader
@@ -26,7 +32,7 @@ actor VideoAnalyzer {
     /// Only the tests pass anything: they have no app bundle, and nobody who could leave
     /// the app in the middle of an analysis.
     init(modelPath: String? = PoseDetector.bundledModelPath,
-         read: @escaping PictureReader = { try $0.copyCGImage(at: $1, actualTime: nil) },
+         read: @escaping PictureReader = VideoAnalyzer.readPicture,
          waitIfAway: @escaping @Sendable () async -> Bool = { await AppPresence.waitIfAway() }) {
         self.modelPath = modelPath
         self.read = read
@@ -73,12 +79,13 @@ actor VideoAnalyzer {
                 picture = try? read(generator, cmTime)
                 if !hadLeft { break }
             }
-            guard let cgImage = picture else { continue }
+            guard let (cgImage, began) = picture else { continue }
 
             let frameSize = CGSize(width: cgImage.width, height: cgImage.height)
             let poses = detector.detect(in: cgImage)
             let angles = poses.first.map { JointAngles.compute(for: $0) } ?? []
-            let frame = FrameAnalysis(time: t, poses: poses, angles: angles, imageSize: frameSize)
+            let frame = FrameAnalysis(time: t, pictureTime: began.isNumeric ? began.seconds : t, poses: poses, angles: angles,
+                                      imageSize: frameSize)
             results.append(frame)
             analysed?(frame)
         }
@@ -91,8 +98,11 @@ actor VideoAnalyzer {
         let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = CGSize(width: maxPictureSide, height: maxPictureSide)
-        generator.requestedTimeToleranceBefore = CMTime(seconds: 0.05, preferredTimescale: 600)
-        generator.requestedTimeToleranceAfter  = CMTime(seconds: 0.05, preferredTimescale: 600)
+        // Exactly the picture of the moment. With some leeway iOS hands over any picture within
+        // it: pictures at uneven distances, from which speeds come out far too high here and
+        // too low there, and skeletons that are a little ahead of the body or behind it.
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter  = .zero
         return generator
     }
 }

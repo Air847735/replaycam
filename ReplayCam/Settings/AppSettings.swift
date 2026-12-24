@@ -12,6 +12,8 @@ enum AppSettings {
         static let recordingFPS  = "recordingFPS"
         static let defaultCamera = "defaultCamera"
         static let quickSaveSeconds = "quickSaveSeconds"
+        /// A `ReadingChoice`. Its default is `ReadingChoice.standard`.
+        static let shownReadings = "shownReadings"
     }
 
     /// Delay shown when the capture screen opens, in seconds.

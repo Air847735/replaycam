@@ -7,7 +7,7 @@ import Foundation
 final class PoseAnalysis: ObservableObject {
     /// The frames analysed so far, in time order.
     @Published private(set) var frames: [FrameAnalysis] = []
-    @Published private(set) var curves = AngleCurves()
+    @Published private(set) var curves = ReadingCurves()
     /// 0…1
     @Published private(set) var progress = 0.0
     @Published private(set) var isFinished = false
@@ -19,12 +19,17 @@ final class PoseAnalysis: ObservableObject {
     /// What belongs to a moment of the video; nothing where the analysis has not been yet.
     func frame(at time: Double) -> FrameAnalysis? { frames.nearest(to: time) }
 
+    /// What was measured at a moment of the video; nil where it is not known.
+    func value(of reading: Reading, at time: Double) -> Double? {
+        frame(at: time).flatMap { curves[reading].value(at: $0.time) }
+    }
+
     /// Ends early and without a result when the task it runs in is cancelled, which
     /// happens when the page is closed.
     func run(on url: URL, with analyzer: VideoAnalyzer = VideoAnalyzer()) async {
         guard !isFinished else { return }
         frames = []
-        curves = AngleCurves()
+        curves = ReadingCurves()
         ready = ReadyFootage()
         let found = await analyzer.analyze(url: url, progress: { [weak self] value in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.progress = value } }
@@ -33,7 +38,7 @@ final class PoseAnalysis: ObservableObject {
         })
         guard !Task.isCancelled else { return }
         frames = found
-        curves = AngleCurves(found)
+        curves = ReadingCurves(found)
         progress = 1
         ready = nil
         isFinished = true

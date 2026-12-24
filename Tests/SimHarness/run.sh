@@ -21,7 +21,8 @@ APP_NAMES=(CameraManager.swift SkeletonVideoExporter.swift PoseDetector.swift Vi
            VideoExporter.swift ExportTimeline.swift CaptureFormatPicker.swift TimestampedFrame.swift
            FrameBuffer.swift UIImage+Video.swift ClipStore.swift AssetWriterSupport.swift
            Comparable+Clamped.swift ClipGrouping.swift TimeFormat.swift
-           AngleSeries.swift PoseModel.swift JointAngles.swift SkeletonRenderer.swift
+           Reading.swift ReadingSeries.swift PoseModel.swift JointAngles.swift JointSpeeds.swift ReadingTableLayout.swift
+           BodyFigure.swift RunnerFigure.swift SkeletonRenderer.swift
            CaptureScreenMath.swift ClipSaver.swift FrameTiming.swift FrameProcessor.swift
            CaptureMessages.swift CaptureEventMonitor.swift CaptureSessionController.swift
            ClipImporter.swift OfflineGuard.swift

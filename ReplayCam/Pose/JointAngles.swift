@@ -44,40 +44,11 @@ nonisolated enum JointAngleKind: CaseIterable {
         case .rightShoulder: return (.rightElbow,    .rightShoulder, .rightHip)
         }
     }
-}
 
-/// The same joint on both sides of the body: one row of the angle table, one chart.
-nonisolated enum JointPair: CaseIterable, Identifiable {
-    case elbow, knee, hip, shoulder
-
-    var id: Self { self }
-
-    var name: String {
-        switch self {
-        case .elbow:    return "手肘"
-        case .knee:     return "膝蓋"
-        case .hip:      return "髖部"
-        case .shoulder: return "肩膀"
-        }
-    }
-
-    /// The runner's own left and right.
-    var left: JointAngleKind {
-        switch self {
-        case .elbow:    return .leftElbow
-        case .knee:     return .leftKnee
-        case .hip:      return .leftHip
-        case .shoulder: return .leftShoulder
-        }
-    }
-
-    var right: JointAngleKind {
-        switch self {
-        case .elbow:    return .rightElbow
-        case .knee:     return .rightKnee
-        case .hip:      return .rightHip
-        case .shoulder: return .rightShoulder
-        }
+    /// The angle measured at a joint; nil for the wrists and ankles, which have none.
+    init?(at joint: CocoKeypoint) {
+        guard let kind = Self.allCases.first(where: { $0.joints.1 == joint }) else { return nil }
+        self = kind
     }
 }
 

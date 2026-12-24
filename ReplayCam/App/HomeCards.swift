@@ -87,7 +87,7 @@ struct HomeAnalysisCard: View {
                     .background(Theme.navy, in: RoundedRectangle(cornerRadius: 14))
                 VStack(alignment: .leading, spacing: 4) {
                     Text("骨架分析").font(.title3.bold()).foregroundStyle(Theme.ink)
-                    Text("選一支影片，看手肘、膝蓋、髖部和肩膀的角度怎麼變化。")
+                    Text("選一支影片，看各部位的角度和速度怎麼變化。")
                         .font(.subheadline).foregroundStyle(Theme.inkSoft)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)

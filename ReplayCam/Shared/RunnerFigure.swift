@@ -82,19 +82,8 @@ nonisolated struct RunnerPose {
         func point(_ p: CGPoint) -> CGPoint { CGPoint(x: foot.x + p.x * height, y: foot.y + p.y * height) }
         var shape = Path()
 
-        /// A limb: thick at one end, thinner at the other. All limbs are drawn in the same
-        /// direction, so where they overlap the shape stays solid.
         func limb(_ from: CGPoint, _ to: CGPoint, _ startRadius: CGFloat, _ endRadius: CGFloat) {
-            let a = point(from), b = point(to), ra = startRadius * height, rb = endRadius * height
-            let distance = hypot(b.x - a.x, b.y - a.y)
-            guard distance > abs(ra - rb) else { return }
-            let direction = Angle(radians: atan2(b.y - a.y, b.x - a.x))
-            // Where the straight edges touch the two round ends.
-            let edge = Angle(radians: acos((ra - rb) / distance))
-            shape.move(to: CGPoint(x: a.x + ra * cos((direction + edge).radians), y: a.y + ra * sin((direction + edge).radians)))
-            shape.addArc(center: a, radius: ra, startAngle: direction + edge, endAngle: direction - edge + .degrees(360), clockwise: false)
-            shape.addArc(center: b, radius: rb, startAngle: direction - edge, endAngle: direction + edge, clockwise: false)
-            shape.closeSubpath()
+            shape.addLimb(from: point(from), radius: startRadius * height, to: point(to), radius: endRadius * height)
         }
 
         for side in [far, near] {
@@ -127,5 +116,21 @@ nonisolated struct RunnerPose {
          (.middle, [head, CGPoint(x: (near.shoulder.x + far.shoulder.x) / 2, y: near.shoulder.y)]),
          (.right, [near.shoulder, near.hip]), (.right, [near.hip, near.knee, near.ankle]),
          (.right, [near.shoulder, near.elbow, near.wrist])]
+    }
+}
+
+nonisolated extension Path {
+    /// A limb: thick at one end, thinner at the other. All limbs are drawn in the same
+    /// direction, so where they overlap the shape stays solid.
+    mutating func addLimb(from a: CGPoint, radius ra: CGFloat, to b: CGPoint, radius rb: CGFloat) {
+        let distance = hypot(b.x - a.x, b.y - a.y)
+        guard distance > abs(ra - rb) else { return }
+        let direction = Angle(radians: atan2(b.y - a.y, b.x - a.x))
+        // Where the straight edges touch the two round ends.
+        let edge = Angle(radians: acos((ra - rb) / distance))
+        move(to: CGPoint(x: a.x + ra * cos((direction + edge).radians), y: a.y + ra * sin((direction + edge).radians)))
+        addArc(center: a, radius: ra, startAngle: direction + edge, endAngle: direction - edge + .degrees(360), clockwise: false)
+        addArc(center: b, radius: rb, startAngle: direction - edge, endAngle: direction + edge, clockwise: false)
+        closeSubpath()
     }
 }

@@ -6,6 +6,7 @@ struct SettingsView: View {
     @AppStorage(AppSettings.Key.quickSaveSeconds) private var quickSaveSeconds: Double = AppSettings.quickSaveSeconds
     @AppStorage(AppSettings.Key.recordingFPS) private var recordingFPS: Int = AppSettings.defaultRecordingFPS
     @AppStorage(AppSettings.Key.defaultCamera) private var defaultCamera: String = AppSettings.defaultCamera
+    @AppStorage(AppSettings.Key.shownReadings) private var shownReadings = ReadingChoice.standard
     @ObservedObject private var store = ClipStore.shared
     /// What the cameras of this device can do. Empty: not known.
     @State private var backFormats: [CaptureFormatCandidate] = []
@@ -21,6 +22,15 @@ struct SettingsView: View {
                     quickSaveRow
                     cameraRow
                     frameRateRow
+                }
+                Section {
+                    NavigationLink { UsualReadingsPage(usual: $shownReadings) } label: { fact("分析後顯示", shownReadings.counts) }
+                        .listRowBackground(Theme.card)
+                } header: {
+                    Text("骨架分析")
+                } footer: {
+                    Text("影片下方要顯示哪些部位的角度和速度。分析時也可以只為那一支影片另外選。")
+                        .font(.footnote).foregroundStyle(Theme.inkSoft)
                 }
                 Section("片段") {
                     fact("數量", "\(store.clips.count) 個")

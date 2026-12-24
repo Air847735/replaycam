@@ -64,6 +64,19 @@ final class CameraManager: ObservableObject {
     /// System notifications while the camera is on.
     private let events = CaptureEventMonitor()
     private var bufferTimer: AnyCancellable?
+    /// Whether the orientation sensor is on for this screen. The system counts how often
+    /// it is asked for and only switches it off when it was given back as often, so
+    /// starting the camera a second time must not ask again.
+    private var followsOrientation = false {
+        didSet {
+            guard followsOrientation != oldValue else { return }
+            if followsOrientation {
+                UIDevice.current.beginGeneratingDeviceOrientationNotifications()
+            } else {
+                UIDevice.current.endGeneratingDeviceOrientationNotifications()
+            }
+        }
+    }
 
     init() {
         let frames = FrameProcessor()
@@ -183,7 +196,7 @@ final class CameraManager: ObservableObject {
         endReplay()
         bufferTimer = nil
         events.stop()
-        UIDevice.current.endGeneratingDeviceOrientationNotifications()
+        followsOrientation = false
         isRunning = false
         isStalled = false
         interruptionMessage = nil
@@ -264,7 +277,7 @@ final class CameraManager: ObservableObject {
     // MARK: - Starting the camera
 
     private func setupCamera() {
-        UIDevice.current.beginGeneratingDeviceOrientationNotifications()
+        followsOrientation = true
         let requested = Int(targetFPS)
 
         session.start(

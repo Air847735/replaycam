@@ -138,7 +138,11 @@ func testCaptureEvents() async {
     check(camera.errorMessage == "找不到相機", "沒有相機時（模擬器）顯示「找不到相機」，不會當機")
     await settle(0.7)
     check(camera.bufferFrameCount == 0, "切換鏡頭時舊鏡頭累積的畫面全部清掉")
+    camera.switchCamera()
+    let sensorOn = UIDevice.current.isGeneratingDeviceOrientationNotifications
     camera.stop()
+    check(sensorOn && !UIDevice.current.isGeneratingDeviceOrientationNotifications,
+          "切換過幾次鏡頭後離開：方向感測有關掉")
 
     let processor = FrameProcessor()
     let controller = CaptureSessionController(frames: processor)

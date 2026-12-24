@@ -1,278 +1,287 @@
-import AVFoundation
 import SwiftUI
 
-private struct AngleSelection: Identifiable {
-    let name: String
-    var id: String { name }
-}
-
-// MARK: - Analysis result page
-
+/// The analysis of one clip: the video with the skeleton over it and the angles of the
+/// joints below. While the analysis runs, the page shows it at work — every picture with
+/// the skeleton found in it, and the curves growing. Then the video plays, with the same
+/// strip and buttons as in the player.
 struct PoseAnalysisResultView: View {
     let clip: SavedClip
 
+    /// Not observed here, only by the pieces that show it: it changes with every picture.
+    @State private var playback: ClipPlayer
+    @StateObject private var analysis = PoseAnalysis()
+    @StateObject private var export = SkeletonExport()
+    @State private var controlsVisible = true
+    /// The joint shown with its curves; nil: the table of all joints.
+    @State private var openedJoint: JointPair?
     @Environment(\.dismiss) private var dismiss
-    @State private var analyses: [FrameAnalysis] = []
-    @State private var progress: Double = 0
-    @State private var isAnalyzing = true
-    @State private var currentTime: Double = 0
-    @State private var player: AVPlayer?
-    @State private var timeObserver: Any?
-    @State private var selectedAngleName: String?
-    @State private var isExporting = false
-    @State private var exportProgress: Double = 0
-    @State private var exportResult: ExportResultAlert?
+    @Environment(\.scenePhase) private var scenePhase
 
-    private struct ExportResultAlert: Identifiable {
-        let id = UUID()
-        let message: String
-        let isError: Bool
+    init(clip: SavedClip) {
+        self.clip = clip
+        _playback = State(initialValue: ClipPlayer(url: clip.url))
     }
-
-    private var currentAnalysis: FrameAnalysis? { analyses.nearest(to: currentTime) }
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            Color.black.ignoresSafeArea()
-
-            if isAnalyzing {
-                analyzeProgress
-            } else {
-                resultContent
-            }
-
-            // Back button + export button
-            GeometryReader { geo in
-                let isPortrait = geo.size.width < geo.size.height
-                let topY = geo.safeAreaInsets.top + (isPortrait ? 52 : 30)
-
-                Button {
-                    // Quiet at once. The player is let go of when the page has gone
-                    // (`onDisappear`), so the picture stays put while the page slides away.
-                    player?.pause()
-                    dismiss()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundColor(.white)
-                        .frame(width: 36, height: 36)
-                        .background(.ultraThinMaterial, in: Circle())
-                }
-                .position(x: geo.safeAreaInsets.leading + 38, y: topY)
-
-                if !isAnalyzing {
-                    Button {
-                        Task { await exportWithSkeleton() }
-                    } label: {
-                        Image(systemName: "square.and.arrow.down")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundColor(.white)
-                            .frame(width: 36, height: 36)
-                            .background(.ultraThinMaterial, in: Circle())
-                    }
-                    .disabled(isExporting)
-                    .position(x: geo.size.width - geo.safeAreaInsets.trailing - 38, y: topY)
-                }
-            }
-
-            // Export progress overlay
-            if isExporting {
-                VStack(spacing: 12) {
-                    ProgressView(value: exportProgress)
-                        .tint(.purple)
-                        .frame(width: 200)
-                    Text("匯出骨架影片… \(Int(exportProgress * 100))%")
-                        .font(.caption)
-                        .foregroundColor(.white)
-                }
-                .padding(20)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
+        VideoScreen(controlsVisible: controlsVisible) { isWide, size, insets in
+            if isWide { wideLayout(size: size, insets: insets) } else { tallLayout(size: size, insets: insets) }
         }
-        .ignoresSafeArea()
-        .alert(item: $exportResult) { result in
-            Alert(
-                title: Text(result.isError ? "匯出失敗" : "已儲存到相簿"),
-                message: Text(result.message),
-                dismissButton: .default(Text("好"))
-            )
+        // The film strip is there from the beginning; the video waits for the analysis.
+        .onAppear { playback.start(playing: false) }
+        .onDisappear { playback.stop() }
+        .task {
+            await analysis.run(on: clip.url)
+            // Closed while the analysis ran: now nothing may start to play — an imported
+            // video has sound, and there would be no page to stop it on.
+            guard !Task.isCancelled else { return }
+            playback.play()
         }
-        .task { await runAnalysis() }
-        .onDisappear { stopPlayback() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { playback.resumeAfterInterruption() }
+        }
+        .sensoryFeedback(.success, trigger: export.state) { _, new in new == .saved }
+        .alert("匯出失敗", isPresented: Binding(get: { export.failure != nil }, set: { if !$0 { export.failure = nil } })) {
+            Button("確定", role: .cancel) {}
+        } message: {
+            Text(export.failure ?? "")
+        }
     }
 
-    // MARK: - Progress view
+    // MARK: - Layouts
 
-    private var analyzeProgress: some View {
-        VStack(spacing: 24) {
-            RunningFigureView()
-                .frame(width: 120, height: 120)
-
-            Text("分析中...")
-                .font(.title2.bold())
-                .foregroundColor(.white)
-
-            ProgressView(value: progress)
-                .tint(.purple)
-                .frame(width: 240)
-
-            Text("\(Int(progress * 100))%")
-                .font(.caption)
-                .foregroundColor(.white.opacity(0.5))
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    // MARK: - Results
-
-    private var resultContent: some View {
-        GeometryReader { geo in
-            if geo.size.width > geo.size.height {
-                // Landscape: video left, right panel switches between grid and chart
-                HStack(spacing: 0) {
-                    if let player {
-                        PlainVideoPlayer(player: player)
-                            .overlay(skeletonOverlay, alignment: .center)
-                            .frame(width: geo.size.width * 0.58)
+    private func tallLayout(size: CGSize, insets: EdgeInsets) -> some View {
+        VStack(spacing: 0) {
+            stage
+                .overlay(alignment: .topLeading) {
+                    if controlsVisible {
+                        closeButton
+                            .padding(.top, insets.top + 8)
+                            .padding(.leading, 28)
+                            .transition(.opacity)
                     }
-                    ZStack(alignment: .top) {
-                        landscapeGradient
-                        // Grid always underneath
-                        AngleGrid(angles: currentAnalysis?.angles ?? [], columns: 4) { selectedAngleName = $0 }
-                            .padding(12)
-
-                        // Chart panel slides over the grid; drag down reveals grid behind
-                        if let name = selectedAngleName {
-                            LandscapeChartPanel(
-                                name: name,
-                                onDismiss: {
-                                    withAnimation(.easeInOut(duration: 0.2)) { selectedAngleName = nil }
-                                }
-                            ) {
-                                AngleChartContent(
-                                    angleName: name,
-                                    analyses: analyses,
-                                    currentTime: currentTime,
-                                    onSeek: seek(to:)
-                                )
-                                .padding(.horizontal, 12)
-                                .padding(.bottom, 12)
+                }
+            if controlsVisible {
+                VStack(spacing: 10) {
+                    VStack(spacing: 6) {
+                        Group {
+                            if analysis.isFinished {
+                                PlaybackControls(playback: playback, timeText: TimeFormat.exact)
+                            } else {
+                                AnalysisProgress(progress: analysis.progress)
                             }
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
                         }
+                        .padding(.horizontal, Theme.pageMargin)
+                        strip
+                        caption
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .clipped()
+                    // Rows that are easy to touch, but lower on small phones, where the
+                    // video would get too little room otherwise.
+                    AnglePanel(playback: playback, analysis: analysis, opened: $openedJoint)
+                        .frame(height: AnglePanel.height(rows: size.height < 750 ? 40 : size.height < 1000 ? 48 : 60))
+                        .padding(.horizontal, Theme.pageMargin)
+                    exportButtons
+                        .padding(.horizontal, Theme.pageMargin)
                 }
+                .padding(.top, 10)
+                .padding(.bottom, max(insets.bottom, 14) + 2)
+                .frame(maxWidth: 700)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+    }
+
+    /// The angles go beside the video, so that both are large.
+    private func wideLayout(size: CGSize, insets: EdgeInsets) -> some View {
+        HStack(spacing: 12) {
+            if controlsVisible {
+                VStack(spacing: 8) {
+                    closeButton
+                    Spacer(minLength: 0)
+                    if analysis.isFinished { SpeedPicker(playback: playback, isVertical: true) }
+                }
+                .frame(width: 64)
+                .transition(.opacity)
+            }
+            VStack(spacing: 8) {
+                stage
+                if controlsVisible {
+                    VStack(spacing: 6) { strip; caption }
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            if controlsVisible {
+                VStack(spacing: 8) {
+                    if analysis.isFinished {
+                        PlaybackControls(playback: playback, showsSpeed: false, timeText: TimeFormat.exact)
+                    } else {
+                        AnalysisProgress(progress: analysis.progress)
+                    }
+                    AnglePanel(playback: playback, analysis: analysis, opened: $openedJoint)
+                        .frame(maxHeight: AnglePanel.height(rows: 100))
+                        .layoutPriority(1)
+                    Spacer(minLength: 0)
+                    exportButtons
+                }
+                .frame(width: (size.width * 0.34).clamped(to: 240...420))
+                .transition(.opacity)
+            }
+        }
+        .wideScreenPadding(insets, controlsVisible: controlsVisible)
+    }
+
+    // MARK: - Pieces
+
+    private var stage: some View {
+        ClipVideo(playback: playback) {
+            if let picture = analysis.picture { Image(uiImage: picture).resizable() }
+            SkeletonOfMoment(playback: playback, analysis: analysis, marked: openedJoint)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture {
+            withAnimation(Theme.modeChange) { controlsVisible.toggle() }
+        }
+        .accessibilityElement()
+        .accessibilityLabel("影片與骨架")
+        .accessibilityHint(controlsVisible ? "點兩下隱藏控制列" : "點兩下顯示控制列")
+    }
+
+    private var strip: some View {
+        Group {
+            if analysis.isFinished {
+                RangeStrip(playback: playback) { "第 \(TimeFormat.exact($0))" }
             } else {
-                // Portrait: video top, grid fills remaining space; chart via sheet
-                VStack(spacing: 0) {
-                    if let player {
-                        PlainVideoPlayer(player: player)
-                            .aspectRatio(9/16, contentMode: .fit)
-                            .overlay(skeletonOverlay, alignment: .center)
+                AnalysisStrip(playback: playback, progress: analysis.progress)
+            }
+        }
+        .frame(height: 52)
+        .padding(.horizontal, 4)
+    }
+
+    private var caption: some View {
+        Group {
+            if analysis.isFinished {
+                RangeCaption(playback: playback, tellsWhole: true, momentText: TimeFormat.exact)
+            } else {
+                Text("每秒分析 10 張畫面，全部在這台裝置上進行").timeScaleStyle()
+            }
+        }
+        .padding(.horizontal, 20)
+        .frame(height: 18)
+    }
+
+    private var closeButton: some View {
+        RoundIconButton(icon: "xmark", label: "關閉") { dismiss() }
+    }
+
+    private var exportButtons: some View {
+        SkeletonExportButtons(playback: playback, export: export, isPossible: analysis.isFinished && analysis.foundSomebody) {
+            export.start(clip, frames: analysis.frames, stretch: playback.isWholeClip ? nil : playback.range)
+        }
+    }
+}
+
+/// The skeleton that belongs to the moment on screen.
+private struct SkeletonOfMoment: View {
+    @ObservedObject var playback: ClipPlayer
+    @ObservedObject var analysis: PoseAnalysis
+    let marked: JointPair?
+
+    var body: some View {
+        PoseOverlayView(frame: analysis.frame(at: playback.position), marked: marked)
+    }
+}
+
+// MARK: - While the analysis runs
+
+private struct AnalysisProgress: View {
+    let progress: Double
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text("分析中").font(.system(size: 17, weight: .semibold))
+            Text("\(Int(progress * 100))%").font(.timeFigures(20))
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(Theme.videoInk)
+        .frame(height: Theme.touchSize)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The film strip, bright as far as the analysis has got.
+private struct AnalysisStrip: View {
+    @ObservedObject var playback: ClipPlayer
+    let progress: Double
+
+    var body: some View {
+        GeometryReader { geo in
+            let layout = RangeStripLayout(width: geo.size.width, duration: playback.duration)
+            let reached = layout.handleWidth + layout.trackWidth * progress
+            ZStack(alignment: .topLeading) {
+                FilmPictures(pictures: playback.stripPictures, layout: layout, height: geo.size.height)
+                Color.black.opacity(0.62)
+                    .frame(width: max(0, layout.width - layout.handleWidth - reached))
+                    .offset(x: reached)
+                Capsule()
+                    .fill(.white)
+                    .frame(width: 4, height: geo.size.height + 8)
+                    .offset(x: reached - 2, y: -4)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Export
+
+/// Saves the video with the skeleton to the photo library — all of it, or the chosen stretch.
+private struct SkeletonExportButtons: View {
+    @ObservedObject var playback: ClipPlayer
+    @ObservedObject var export: SkeletonExport
+    /// There is a skeleton to draw.
+    let isPossible: Bool
+    let start: () -> Void
+
+    var body: some View {
+        let isWhole = playback.isWholeClip
+        HStack(spacing: 10) {
+            if !isWhole {
+                Button("看全部") { playback.chooseAll() }
+                    .buttonStyle(WideButtonStyle(kind: .quiet))
+                    .frame(maxWidth: 90)
+            }
+            Button(action: start) {
+                Group {
+                    switch export.state {
+                    case .ready:
+                        WideButtonLabel(title: isWhole ? "匯出骨架影片" : "匯出這一段骨架影片", icon: "square.and.arrow.down", isStacked: false)
+                    case .writing(let part):
+                        Text("匯出中 \(Int(part * 100))%").monospacedDigit()
+                    case .saved:
+                        WideButtonLabel(title: "已存到相簿", icon: "checkmark", isStacked: false)
                     }
-                    AngleGrid(angles: currentAnalysis?.angles ?? [], columns: 2) { selectedAngleName = $0 }
-                        .padding(12)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(landscapeGradient)
                 }
-                .sheet(item: Binding(
-                    get: { selectedAngleName.map { AngleSelection(name: $0) } },
-                    set: { selectedAngleName = $0?.name }
-                )) { selection in
-                    AngleChartSheet(
-                        angleName: selection.name,
-                        analyses: analyses,
-                        currentTime: currentTime,
-                        onSeek: seek(to:)
-                    )
-                    .presentationDetents([.medium, .large])
-                    .presentationDragIndicator(.visible)
+                // Otherwise the old and the new text lie over each other for a moment.
+                .transition(.identity)
+                .animation(nil, value: export.state)
+            }
+            .buttonStyle(WideButtonStyle(kind: isWhole ? .quiet : .main))
+            .overlay(alignment: .leading) {
+                if case .writing(let part) = export.state {
+                    GeometryReader { geo in
+                        Color.white.opacity(0.22).frame(width: geo.size.width * part)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.buttonRadius))
+                    .allowsHitTesting(false)
                 }
             }
+            .allowsHitTesting(!isWriting)
+            .disabled(!isPossible)
         }
     }
 
-    private var landscapeGradient: some View {
-        Theme.posePanelGradient
-            .ignoresSafeArea()
-    }
-
-    // MARK: - Skeleton overlay
-
-    @ViewBuilder
-    private var skeletonOverlay: some View {
-        if let frame = currentAnalysis,
-           let pose = frame.poses.first {
-            PoseOverlayView(poses: [pose], imageSize: frame.imageSize)
-                .allowsHitTesting(false)
-        }
-    }
-
-    /// Pauses and jumps to an exact time (from the chart).
-    private func seek(to time: Double) {
-        player?.pause()
-        player?.seek(to: CMTime(seconds: time, preferredTimescale: 600),
-                     toleranceBefore: .zero, toleranceAfter: .zero)
-    }
-
-    // MARK: - Export with skeleton
-
-    private func exportWithSkeleton() async {
-        guard !analyses.isEmpty else { return }
-        isExporting = true
-        exportProgress = 0
-        do {
-            let outURL = try await SkeletonVideoExporter.export(url: clip.url, analyses: analyses) { p in
-                Task { @MainActor in exportProgress = p }
-            }
-            // Photos keeps its own copy. The file in the temporary folder is not needed
-            // after this, whether saving worked or not — and it can be tens of MB.
-            defer { try? FileManager.default.removeItem(at: outURL) }
-            try await PhotoLibrarySaver.saveVideo(at: outURL)
-            exportResult = ExportResultAlert(message: "含骨架的影片已儲存到相簿", isError: false)
-        } catch {
-            exportResult = ExportResultAlert(message: error.localizedDescription, isError: true)
-        }
-        isExporting = false
-    }
-
-    // MARK: - Leaving the page
-
-    /// Stops the clip and lets go of the player once the page has gone, so nothing
-    /// keeps playing — or keeps the player alive — after that.
-    private func stopPlayback() {
-        player?.pause()
-        if let timeObserver { player?.removeTimeObserver(timeObserver) }
-        timeObserver = nil
-        player = nil
-    }
-
-    // MARK: - Analysis task
-
-    private func runAnalysis() async {
-        let analyzer = VideoAnalyzer()
-        let found = await analyzer.analyze(url: clip.url) { p in
-            Task { @MainActor in progress = p }
-        }
-        // The page was closed while the analysis ran. Starting the player now would
-        // play the clip — and its sound, for an imported video — with no page to
-        // show it on and nothing to stop it.
-        guard !Task.isCancelled else { return }
-        analyses = found
-
-        let p = AVPlayer(url: clip.url)
-        let interval = CMTime(seconds: 1.0 / 30.0, preferredTimescale: 600)
-        let obs = p.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak p] time in
-            guard p != nil else { return }
-            currentTime = time.seconds
-        }
-        timeObserver = obs
-        player = p
-        isAnalyzing = false
-        p.play()
+    private var isWriting: Bool {
+        if case .writing = export.state { return true }
+        return false
     }
 }

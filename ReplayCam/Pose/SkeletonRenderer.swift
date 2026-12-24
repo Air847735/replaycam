@@ -1,7 +1,18 @@
 import CoreGraphics
 import CoreImage
 import CoreVideo
-import UIKit
+import SwiftUI
+
+nonisolated extension BodySide {
+    /// On screen and in exported videos.
+    var color: Color {
+        switch self {
+        case .left:   return Theme.leftSide
+        case .right:  return Theme.rightSide
+        case .center: return Theme.midline
+        }
+    }
+}
 
 /// Draws a pose's skeleton on top of a video frame (for the exported video).
 /// No video reading or writing here.
@@ -117,10 +128,6 @@ nonisolated enum SkeletonRenderer {
     }
 
     private static func color(for side: BodySide) -> CGColor {
-        switch side {
-        case .left:   return UIColor(red: 0.2, green: 0.8, blue: 1.0, alpha: 0.9).cgColor
-        case .right:  return UIColor(red: 1.0, green: 0.5, blue: 0.1, alpha: 0.9).cgColor
-        case .center: return UIColor.yellow.withAlphaComponent(0.9).cgColor
-        }
+        UIColor(side.color).withAlphaComponent(0.9).cgColor
     }
 }

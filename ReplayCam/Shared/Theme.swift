@@ -45,10 +45,11 @@ enum Theme {
 
     // MARK: - The skeleton
 
-    /// The runner's own left and right, everywhere the skeleton or its angles are shown.
-    static let leftSide  = Color(hex: 0x33CCFF)
-    static let rightSide = Color(hex: 0xFF801A)
-    static let midline   = Color(hex: 0xFFCC00)
+    /// The runner's own left and right, everywhere the skeleton or its angles are
+    /// shown — on screen and in exported videos, which are drawn in the background.
+    nonisolated static let leftSide  = Color(hex: 0x33CCFF)
+    nonisolated static let rightSide = Color(hex: 0xFF801A)
+    nonisolated static let midline   = Color(hex: 0xFFCC00)
 
     // MARK: - Sizes
 
@@ -81,7 +82,7 @@ extension View {
     }
 }
 
-extension Color {
+nonisolated extension Color {
     init(hex: UInt32) {
         self.init(uiColor: UIColor(hex: hex))
     }
@@ -92,7 +93,7 @@ extension Color {
     }
 }
 
-private extension UIColor {
+nonisolated private extension UIColor {
     convenience init(hex: UInt32) {
         self.init(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
                   blue: CGFloat(hex & 0xFF) / 255, alpha: 1)

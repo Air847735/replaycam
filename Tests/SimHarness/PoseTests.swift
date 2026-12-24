@@ -2,47 +2,72 @@ import CoreVideo
 import Foundation
 import simd
 
-/// Pose result page: the chart's data, the "current frame" lookup and the
-/// colour bands of the angle cards.
+/// The analysis page: curves, their scale, and which frame belongs to a moment.
 func testAngleSeries() {
-    print("\n— 骨架結果頁：圖表資料、目前畫面、角度顏色 —")
+    print("\n— 骨架分析頁：角度曲線、刻度、目前畫面 —")
     /// A frame every 0.1 s; `values[i] == nil` means the joint was not recognised.
-    func frames(_ name: String, _ values: [Double?]) -> [FrameAnalysis] {
+    func frames(_ kind: JointAngleKind, _ values: [Double?]) -> [FrameAnalysis] {
         values.enumerated().map { i, v in
             FrameAnalysis(time: Double(i) * 0.1, poses: [],
-                          angles: [JointAngle(name: name, degrees: v ?? 0, isValid: v != nil),
-                                   JointAngle(name: "其他", degrees: 5, isValid: true)],
+                          angles: [JointAngle(kind: kind, degrees: v ?? 0, isValid: v != nil),
+                                   JointAngle(kind: .rightShoulder, degrees: 5, isValid: true)],
                           imageSize: .zero)
         }
     }
-    let analyses = frames("左膝", [170, 150, nil, nil, 90, 100, nil, 120])
-    let series = AngleSeries(angleName: "左膝", analyses: analyses)
+    let analyses = frames(.leftKnee, [170, 150, nil, nil, 90, 100, nil, 120])
+    let series = AngleSeries(.leftKnee, in: analyses)
 
     check(series.points.map(\.degrees) == [170, 150, 90, 100, 120], "只收有辨識到的畫面，依時間排列")
-    check(series.points.map(\.segment) == [0, 0, 1, 1, 2], "中間沒辨識到的地方把曲線斷成幾段（實際 \(series.points.map(\.segment))）")
-    check(series.points.map(\.id) == [0, 1, 2, 3, 4], "每個點有固定的識別碼")
-    if let s = series.stats {
-        check(s.min == 90 && s.max == 170 && abs(s.avg - 126) < 1e-9, "最小、最大、平均正確（\(s.min)、\(s.max)、\(s.avg)）")
+    check(series.points.map(\.run) == [0, 0, 1, 1, 2], "中間沒辨識到的地方把曲線斷成幾段（實際 \(series.points.map(\.run))）")
+    if let whole = series.extent(in: 0...0.75) {
+        check(whole.smallest.degrees == 90 && whole.largest.degrees == 170 && abs(whole.average - 126) < 1e-9,
+              "最小、最大、平均正確（\(whole.smallest.degrees)、\(whole.largest.degrees)、\(whole.average)）")
+        check(abs(whole.smallest.time - 0.4) < 1e-9 && whole.largest.time == 0, "找得到最小角度與最大角度發生的時間")
     } else { check(false, "有資料時要算得出統計值") }
-    check(abs((series.timeOfMinimum ?? -1) - 0.4) < 1e-9 && series.timeOfMaximum == 0, "找得到最小角度與最大角度發生的時間")
-    check(abs((series.lastTime ?? -1) - 0.7) < 1e-9, "最後一個有效點的時間")
-    check(series.nearest(to: 0.24)?.degrees == 150 && series.nearest(to: 0.26)?.degrees == 90,
-          "游標所在時間取最近的有效點")
+    let part = series.extent(in: 0.45...0.75)
+    check(part?.smallest.degrees == 100 && part?.largest.degrees == 120 && part?.average == 110,
+          "選了一段時，只算那一段裡面的（實際 \(part?.smallest.degrees ?? -1)–\(part?.largest.degrees ?? -1)）")
+    check(series.extent(in: 0.15...0.35) == nil, "選的那一段都沒辨識到時，沒有統計值")
 
-    let none = AngleSeries(angleName: "右膝", analyses: analyses)
-    check(none.points.isEmpty && none.stats == nil && none.timeOfMinimum == nil && none.nearest(to: 0.3) == nil,
-          "這個關節整支影片都沒辨識到時，沒有點也沒有統計值")
-    let leading = AngleSeries(angleName: "左膝", analyses: frames("左膝", [nil, nil, 80, 85]))
-    check(leading.points.map(\.segment) == [0, 0], "開頭沒辨識到不會多算一段")
+    let none = AngleSeries(.rightKnee, in: analyses)
+    check(none.points.isEmpty && none.extent(in: 0...1) == nil, "這個關節整支影片都沒辨識到時，沒有點也沒有統計值")
+    check(AngleSeries(.leftKnee, in: frames(.leftKnee, [nil, nil, 80, 85])).points.map(\.run) == [0, 0], "開頭沒辨識到不會多算一段")
 
+    // One frame after the other, as they come in while the analysis runs.
+    var growing = AngleCurves()
+    for frame in analyses { growing.add(frame) }
+    check(growing[.leftKnee] == series && AngleCurves(analyses)[.leftKnee] == series && growing[.leftHip].points.isEmpty,
+          "分析中一張一張加進來，結果和一次算完相同")
+    check(growing[.rightShoulder].points.count == 8, "八個角度各自成一條曲線")
+
+    // ── Scale ──
+    func scale(_ degrees: Double...) -> ClosedRange<Double> { AngleScale(showing: degrees).bounds }
+    check(scale(40, 175) == 30...180 && scale(100, 160) == 90...165, "刻度取剛好包住曲線的整數範圍（實際 \(scale(40, 175))、\(scale(100, 160))）")
+    check(scale(160, 178) == 135...180 && scale(2, 10) == 0...45 && scale(90) == 60...105,
+          "幾乎不動的關節，刻度至少 45 度，小晃動不會被放大成大起伏（實際 \(scale(160, 178))、\(scale(2, 10))、\(scale(90))）")
+    check(scale() == 0...180, "沒有資料時刻度是 0–180")
+    var fits = true, lines = Set<Int>()
+    for low in stride(from: 0.0, through: 180, by: 1) {
+        for high in stride(from: low, through: 180, by: 1) {
+            let scale = AngleScale(showing: [low, high])
+            fits = fits && scale.bounds.contains(low) && scale.bounds.contains(high)
+                && scale.bounds.lowerBound >= 0 && scale.bounds.upperBound <= 180
+            lines.insert(scale.lines.count)
+        }
+    }
+    check(fits && lines.isSubset(of: [2, 3, 4]), "任何範圍都包得住曲線、不超出 0–180，橫線固定 2–4 條（實際 \(lines.sorted())）")
+    let kneeScale = AngleScale(showing: [40, 175])
+    check(kneeScale.lines == [45, 90, 135] && kneeScale.height(of: 30) == 0 && kneeScale.height(of: 180) == 1
+          && abs(kneeScale.height(of: 105) - 0.5) < 1e-9, "角度換成圖上的高度")
+    let both = AngleCurves([FrameAnalysis(time: 0, poses: [], angles: [JointAngle(kind: .leftKnee, degrees: 60, isValid: true),
+                                                                       JointAngle(kind: .rightKnee, degrees: 150, isValid: true)], imageSize: .zero)])
+    check(both.scale(for: .knee).bounds == 45...165, "左右兩側用同一個刻度，才能直接比較")
+    check(JointPair.allCases.flatMap { [$0.left, $0.right] } == JointAngleKind.allCases, "表格四列剛好涵蓋八個角度，順序不變")
+
+    // ── The frame that belongs to a moment ──
     check(analyses.nearest(to: 0.31)?.time == analyses[3].time && analyses.nearest(to: -5)?.time == 0
           && analyses.nearest(to: 99)?.time == analyses.last?.time, "目前畫面取時間最接近的那一張")
     check([FrameAnalysis]().nearest(to: 1) == nil, "沒有分析結果時沒有目前畫面")
-
-    check(AngleBand(degrees: 89.9) == .sharp && AngleBand(degrees: 90) == .bent
-          && AngleBand(degrees: 119.9) == .bent && AngleBand(degrees: 120) == .open
-          && AngleBand(degrees: 159.9) == .open && AngleBand(degrees: 160) == .straight,
-          "角度顏色分界：90、120、160 度")
 }
 
 /// Joint-angle arithmetic: the angle at the middle joint, in 3D when available.

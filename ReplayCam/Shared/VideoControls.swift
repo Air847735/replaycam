@@ -127,6 +127,8 @@ struct ReplayGlyph: View {
 /// Play, frame by frame, and speed — for anything that can be played as a range.
 struct PlaybackControls<Playback: RangePlayback>: View {
     @ObservedObject var playback: Playback
+    /// False where the speeds are somewhere else on the screen.
+    var showsSpeed = true
     /// The moment on screen, as text.
     let timeText: (Double) -> String
 
@@ -140,8 +142,10 @@ struct PlaybackControls<Playback: RangePlayback>: View {
 
             FrameStepButtons(playback: playback)
 
-            SpeedPicker(playback: playback)
-                .frame(maxWidth: .infinity, alignment: .trailing)
+            if showsSpeed {
+                SpeedPicker(playback: playback)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
         }
         .frame(height: Theme.touchSize)
     }

@@ -1,4 +1,5 @@
 import AVFoundation
+import Combine
 import CoreGraphics
 import Foundation
 import MediaPipeTasksVision
@@ -341,6 +342,8 @@ func testPoseDetector() async {
     check(reported.last == 1.0 && zip(reported, reported.dropFirst()).allSatisfy { $0 <= $1 } && reported.count == analyses.count + 1,
           "進度由 0 逐步回報到 1")
 
+    await testPoseAnalysis(of: clip, expecting: analyses, modelPath: modelPath)
+
     // The page was closed while the analysis ran: the rest of the clip is not analysed.
     let stopLog = ProgressLog(), stopSwitch = TaskSwitch()
     let stoppable = VideoAnalyzer(modelPath: modelPath)
@@ -385,4 +388,36 @@ func testPoseDetector() async {
     let unreadable = await VideoAnalyzer(modelPath: modelPath).analyze(url: bogus) { _ in }
     check(unreadable.isEmpty, "讀不了的影片回傳空結果，不當機")
     try? FileManager.default.removeItem(at: bogus); try? FileManager.default.removeItem(at: clip)
+}
+
+/// What the analysis page shows while the analysis runs, and after it.
+@MainActor
+private func testPoseAnalysis(of clip: URL, expecting analyses: [FrameAnalysis], modelPath: String) async {
+    let analysis = PoseAnalysis()
+    var frameCounts: [Int] = [], pictures: [Double] = [], matches = true
+    let watch = analysis.objectWillChange.receive(on: DispatchQueue.main).sink {
+        guard !analysis.isFinished else { return }
+        if frameCounts.last != analysis.frames.count { frameCounts.append(analysis.frames.count) }
+        guard let picture = analysis.picture, let shown = analysis.frame(at: 0) else { return }
+        matches = matches && picture.size == shown.imageSize && shown.time <= (analysis.frames.last?.time ?? 0)
+        if pictures.last != shown.time { pictures.append(shown.time) }
+    }
+    await analysis.run(on: clip, with: VideoAnalyzer(modelPath: modelPath))
+    watch.cancel()
+    check(frameCounts.count > analyses.count / 2 && zip(frameCounts, frameCounts.dropFirst()).allSatisfy { $0 < $1 },
+          "分析中：結果一張一張跟著出來（看到 \(frameCounts.count) 次更新）")
+    check(pictures.count > 5 && zip(pictures, pictures.dropFirst()).allSatisfy { $0 < $1 } && matches,
+          "分析中：看得到正在分析的畫面，和它的骨架是同一張（\(pictures.count) 張）")
+    check(analysis.isFinished && analysis.progress == 1 && analysis.picture == nil && analysis.foundSomebody
+          && analysis.frames.map(\.time) == analyses.map(\.time)
+          && analysis.curves[.leftKnee] == AngleSeries(.leftKnee, in: analysis.frames), "分析完：結果完整，不再占用畫面的記憶體")
+    check(analysis.frame(at: 1.04)?.time == analyses.nearest(to: 1.04)?.time, "分析完：顯示的是影片目前時間的那一張")
+
+    let closed = PoseAnalysis()
+    let running = Task { await closed.run(on: clip, with: VideoAnalyzer(modelPath: modelPath)) }
+    while closed.frames.count < 3 { try? await Task.sleep(for: .milliseconds(5)) }
+    running.cancel()
+    await running.value
+    try? await Task.sleep(for: .milliseconds(100))
+    check(!closed.isFinished && closed.frames.count < analyses.count, "分析到一半關掉頁面：不會變成「分析完成」（停在第 \(closed.frames.count) 張）")
 }

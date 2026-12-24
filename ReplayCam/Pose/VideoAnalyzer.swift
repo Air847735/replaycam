@@ -23,9 +23,13 @@ actor VideoAnalyzer {
         self.modelPath = modelPath
     }
 
+    /// `analysed` gets every frame as soon as it is done, with the picture it was
+    /// found in, so that the page can show the analysis at work.
+    ///
     /// Stops early and returns nothing when the task it runs in is cancelled — the
     /// page that asked was closed, so nobody is waiting for the result.
-    func analyze(url: URL, progress: @escaping @Sendable (Double) -> Void) async -> [FrameAnalysis] {
+    func analyze(url: URL, progress: @escaping @Sendable (Double) -> Void,
+                 analysed: (@Sendable (FrameAnalysis, CGImage) -> Void)? = nil) async -> [FrameAnalysis] {
         let asset = AVURLAsset(url: url)
         guard let duration = try? await asset.load(.duration) else { return [] }
         let totalSeconds = duration.seconds
@@ -53,7 +57,9 @@ actor VideoAnalyzer {
             let frameSize = CGSize(width: cgImage.width, height: cgImage.height)
             let poses = detector.detect(in: cgImage)
             let angles = poses.first.map { JointAngles.compute(for: $0) } ?? []
-            results.append(FrameAnalysis(time: t, poses: poses, angles: angles, imageSize: frameSize))
+            let frame = FrameAnalysis(time: t, poses: poses, angles: angles, imageSize: frameSize)
+            results.append(frame)
+            analysed?(frame, cgImage)
         }
 
         progress(1.0)

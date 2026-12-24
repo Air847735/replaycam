@@ -57,7 +57,7 @@ struct PlayerView: View {
                     if controlsVisible {
                         HStack(spacing: 10) {
                             closeButton
-                            title
+                            ClipTitle(clip: clip)
                             Spacer(minLength: 0)
                             starButton
                             moreMenu
@@ -149,23 +149,6 @@ struct PlayerView: View {
         "\(ClipGrouping.dayTitle(clip.date)) \(clip.date.formatted(.dateTime.hour().minute()))"
     }
 
-    /// Two short lines beside the close button: the middle of the picture stays free,
-    /// because that is where the head of a person standing upright is.
-    private var title: some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(ClipGrouping.dayTitle(clip.date)).font(.system(size: 11, weight: .medium)).opacity(0.8)
-            Text(clip.date, format: .dateTime.hour().minute()).font(.system(size: 14, weight: .semibold))
-        }
-        .monospacedDigit()
-        .foregroundStyle(.white)
-        .lineLimit(1)
-        .minimumScaleFactor(0.8)
-        .padding(.horizontal, 14)
-        .frame(maxHeight: Theme.touchSize)
-        .background(.ultraThinMaterial, in: Capsule())
-        .accessibilityHidden(true)   // the picture says it
-    }
-
     private var closeButton: some View {
         RoundIconButton(icon: "xmark", label: "關閉") { dismiss() }
     }
@@ -220,6 +203,27 @@ struct PlayerView: View {
             }
             extraTime.end()
         }
+    }
+}
+
+/// Which clip this is, beside the close button. Two short lines, so that the middle of
+/// the picture stays free: that is where the head of a person standing upright is.
+private struct ClipTitle: View {
+    let clip: SavedClip
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(ClipGrouping.dayTitle(clip.date)).font(.system(size: 11, weight: .medium)).opacity(0.8)
+            Text(clip.date, format: .dateTime.hour().minute()).font(.system(size: 14, weight: .semibold))
+        }
+        .monospacedDigit()
+        .foregroundStyle(.white)
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
+        .padding(.horizontal, 14)
+        .frame(height: Theme.touchSize)
+        .background(.ultraThinMaterial, in: Capsule())
+        .accessibilityElement(children: .combine)
     }
 }
 

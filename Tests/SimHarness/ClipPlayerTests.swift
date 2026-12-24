@@ -179,6 +179,29 @@ func testClipPlayer() async {
           && zip(strip, strip.dropFirst()).allSatisfy { abs($0.end - $1.start) < 1e-6 }, "長條上的 \(ClipPlayer.stripCount) 張圖首尾相接，剛好蓋滿整支影片")
     playback.stop()
     check(!playback.isPlaying && playback.player.rate == 0, "關掉播放器就停止播放")
+    playback.play()
+    try? await Task.sleep(for: .milliseconds(150))
+    check(!playback.isPlaying && playback.player.rate == 0, "頁面關掉之後才來的「播放」沒有作用，不會在背景播出聲音")
+
+    // ── Ready, but waiting: the analysis page ──
+    let waiting = ClipPlayer(url: url)
+    waiting.start(playing: false)
+    await wait(upTo: 3) { waiting.stripPictures.count == ClipPlayer.stripCount }
+    check(waiting.duration > 0 && !waiting.isPlaying && waiting.position == 0, "骨架分析期間：影片和底片條先準備好，但還不播放")
+    waiting.play()
+    await wait(upTo: 1) { waiting.position > 0.1 }
+    check(waiting.isPlaying && waiting.position > 0.1, "分析完才開始播")
+    let waitingShown = ShownPicture(waiting.player)
+    waiting.jump(to: 2.5)
+    let jumped = await waitingShown.becomes(75)
+    check(jumped && !waiting.isPlaying && waiting.position == 2.5, "跳到某個時間並停住（實際第 \(waitingShown.number) 格）")
+    waiting.stop()
+    let early = ClipPlayer(url: url)
+    early.start(playing: false)
+    early.play()
+    await wait(upTo: 3) { early.position > 0.1 }
+    check(early.isPlaying && early.position > 0.1, "影片還沒讀好就要播：讀好後馬上播，不會漏掉")
+    early.stop()
 
     // ── 29.97 pictures per second: the times cannot be written exactly ──
     let odd = folder.appendingPathComponent("replay_2.mp4")
@@ -252,6 +275,15 @@ func testClipTrimmer() async {
         check(pictures.first?.number == 15 && pictures.last?.number == 53 && abs(seconds - 1.26) < 0.01
               && abs(pictures.first?.time ?? 9) < 0.001,
               "把手停在兩格中間：頭尾就是把手停住時看到的那一格（實際第 \(pictures.first?.number ?? -1)–\(pictures.last?.number ?? -1) 格、\(seconds) 秒、從 \(pictures.first?.time ?? -1) 秒開始）")
+
+        // The skeleton video of a stretch takes the same pictures.
+        for (stretch, numbers) in [(1...2.5, 30..<75), (0.51...1.77, 15..<54), (0...4, 0..<120), (3.4...4, 102..<120)] {
+            let video = try await SkeletonVideoExporter.export(url: clip.url, analyses: [], stretch: stretch) { _ in }
+            defer { try? fm.removeItem(at: video) }
+            pictures = try await numberedPictures(of: video)
+            check(pictures.map(\.number) == Array(numbers) && abs(pictures.first?.time ?? 9) < 0.001,
+                  "骨架影片選 \(stretch.lowerBound)–\(stretch.upperBound) 秒：和另存的是同樣的畫面（實際第 \(pictures.first?.number ?? -1)–\(pictures.last?.number ?? -1) 格）")
+        }
 
         // ── In the library ──
         check(part.id == "replay_1790000000.mp4" && odd.id == "replay_1790000000_2.mp4" && !part.isImported, "檔名照規則，同一秒存兩次也不會蓋掉")

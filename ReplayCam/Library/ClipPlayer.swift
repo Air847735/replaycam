@@ -35,6 +35,7 @@ final class ClipPlayer: RangePlayback {
     /// How long one picture of the video lasts.
     private var frameSeconds = 1.0 / 30
     private var playsAfterDrag = false
+    private var playsWhenLoaded = false
     private var loading: Task<Void, Never>?
     private var timeObserver: Any?
     private var endObserver: NSObjectProtocol?
@@ -49,9 +50,11 @@ final class ClipPlayer: RangePlayback {
 
     // MARK: - Beginning and end
 
-    /// Reads the file and begins to play. Call `stop()` when the page is closed.
-    func start() {
+    /// Reads the file and begins to play — or, with `playing: false`, waits for `play()`.
+    /// Call `stop()` when the page is closed; after that nothing plays any more.
+    func start(playing: Bool = true) {
         guard timeObserver == nil else { return }
+        playsWhenLoaded = playing
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 60), queue: .main) { [weak self] time in
             MainActor.assumeIsolated { self?.playerReached(time.seconds) }
         }
@@ -89,7 +92,7 @@ final class ClipPlayer: RangePlayback {
             range = limits
             player.replaceCurrentItem(with: AVPlayerItem(asset: asset))
         }
-        play()
+        if playsWhenLoaded { play() }
         if stripPictures.count < Self.stripCount { await makeStrip(from: asset) }
     }
 
@@ -116,7 +119,8 @@ final class ClipPlayer: RangePlayback {
     // MARK: - Playing
 
     func play() {
-        guard duration > 0 else { return }
+        // Not loaded yet: as soon as it is. Page closed: not at all.
+        guard duration > 0, timeObserver != nil else { playsWhenLoaded = true; return }
         isPlaying = true
         // Playback ends by itself at the end of the stretch; then `cameToEnd` goes round.
         player.currentItem?.forwardPlaybackEndTime =
@@ -150,6 +154,13 @@ final class ClipPlayer: RangePlayback {
         let target = (index + 0.5) * frameSeconds
         guard target > range.lowerBound - frameSeconds / 2, target < range.upperBound + frameSeconds / 2 else { return }
         position = target.clamped(to: range)
+        show(position)
+    }
+
+    /// Stops at a moment inside the chosen stretch.
+    func jump(to time: Double) {
+        pause()
+        position = time.clamped(to: range)
         show(position)
     }
 

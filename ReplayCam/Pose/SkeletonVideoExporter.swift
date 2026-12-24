@@ -75,7 +75,9 @@ nonisolated struct SkeletonFrameLayout: Equatable {
 /// Reading and writing the video only; the drawing is `SkeletonRenderer`.
 nonisolated enum SkeletonVideoExporter {
 
-    static func export(url: URL, analyses: [FrameAnalysis],
+    /// `stretch`: only this part of the clip, in seconds — the pictures seen between
+    /// its beginning and its end, the same ones `ClipTrimmer` would take. Nil: all of it.
+    static func export(url: URL, analyses: [FrameAnalysis], stretch: ClosedRange<Double>? = nil,
                        progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
         let asset = AVURLAsset(url: url)
         let duration = try await asset.load(.duration)
@@ -84,6 +86,8 @@ nonisolated enum SkeletonVideoExporter {
         }
         let naturalSize = try await track.load(.naturalSize)
         let preferredTransform = try await track.load(.preferredTransform)
+        let frameRate = try await track.load(.nominalFrameRate)
+        let frameSeconds = frameRate > 0 ? 1 / Double(frameRate) : 1.0 / 30
         let layout = SkeletonFrameLayout(naturalSize: naturalSize, preferredTransform: preferredTransform)
         let outputSize = layout.outputSize
         // A frame that gets no skeleton can be passed on untouched — if the stored
@@ -100,6 +104,11 @@ nonisolated enum SkeletonVideoExporter {
         readerOutput.alwaysCopiesSampleData = false
         guard reader.canAdd(readerOutput) else { throw ExportError.readerSetupFailed }
         reader.add(readerOutput)
+        if let stretch {
+            // From a little earlier, to be sure of the picture on screen at the beginning.
+            reader.timeRange = CMTimeRange(start: CMTime(seconds: max(0, stretch.lowerBound - 2 * frameSeconds), preferredTimescale: 6000),
+                                           end: CMTime(seconds: stretch.upperBound, preferredTimescale: 6000))
+        }
 
         // Writer
         let outURL = FileManager.default.temporaryDirectory
@@ -131,7 +140,9 @@ nonisolated enum SkeletonVideoExporter {
         guard writer.startWriting() else { throw writer.error ?? ExportError.writerSetupFailed }
         writer.startSession(atSourceTime: .zero)
 
-        let totalSeconds = duration.seconds
+        let wanted = stretch ?? 0...max(0, duration.seconds)
+        // The time of the first picture written, which becomes the beginning of the new video.
+        nonisolated(unsafe) var beginning: CMTime? = stretch == nil ? .zero : nil
         // Must be a serial queue: concurrent callbacks appending at once crash the writer.
         let writeQueue = DispatchQueue(label: "com.replaycam.skeleton.write", qos: .userInitiated)
 
@@ -155,9 +166,18 @@ nonisolated enum SkeletonVideoExporter {
                             return
                         }
 
-                        let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
-                        let t = pts.seconds
-                        if totalSeconds > 0 { progress(t / totalSeconds) }
+                        let shownAt = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
+                        let t = shownAt.seconds
+                        if stretch != nil {
+                            // Over before the stretch begins, or not yet shown when it ends.
+                            if t + frameSeconds < wanted.lowerBound + 0.001 { continue }
+                            if t > wanted.upperBound - 0.001 { continue }
+                        }
+                        if beginning == nil { beginning = shownAt }
+                        let pts = CMTimeSubtract(shownAt, beginning ?? .zero)
+                        if wanted.upperBound > wanted.lowerBound {
+                            progress(((t - wanted.lowerBound) / (wanted.upperBound - wanted.lowerBound)).clamped(to: 0...1))
+                        }
 
                         // Find nearest analysis frame
                         let analysis = analyses.nearest(to: t)

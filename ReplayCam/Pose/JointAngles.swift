@@ -2,11 +2,12 @@ import Foundation
 import simd
 
 /// One measured joint angle in one frame.
-nonisolated struct JointAngle: Identifiable {
-    let id = UUID()
-    let name: String
+nonisolated struct JointAngle {
+    let kind: JointAngleKind
     let degrees: Double
     let isValid: Bool
+
+    var name: String { kind.name }
 }
 
 /// The joint angles the app measures, in the order they are shown.
@@ -45,6 +46,41 @@ nonisolated enum JointAngleKind: CaseIterable {
     }
 }
 
+/// The same joint on both sides of the body: one row of the angle table, one chart.
+nonisolated enum JointPair: CaseIterable, Identifiable {
+    case elbow, knee, hip, shoulder
+
+    var id: Self { self }
+
+    var name: String {
+        switch self {
+        case .elbow:    return "手肘"
+        case .knee:     return "膝蓋"
+        case .hip:      return "髖部"
+        case .shoulder: return "肩膀"
+        }
+    }
+
+    /// The runner's own left and right.
+    var left: JointAngleKind {
+        switch self {
+        case .elbow:    return .leftElbow
+        case .knee:     return .leftKnee
+        case .hip:      return .leftHip
+        case .shoulder: return .leftShoulder
+        }
+    }
+
+    var right: JointAngleKind {
+        switch self {
+        case .elbow:    return .rightElbow
+        case .knee:     return .rightKnee
+        case .hip:      return .rightHip
+        case .shoulder: return .rightShoulder
+        }
+    }
+}
+
 /// Joint-angle arithmetic. No detector, no UI.
 nonisolated enum JointAngles {
     /// An angle only counts when all three of its joints are more certain than this.
@@ -60,7 +96,7 @@ nonisolated enum JointAngles {
             let valid = ka.confidence > minimumConfidence
                      && kb.confidence > minimumConfidence
                      && kc.confidence > minimumConfidence
-            return JointAngle(name: kind.name, degrees: valid ? degrees(ka, kb, kc) : 0, isValid: valid)
+            return JointAngle(kind: kind, degrees: valid ? degrees(ka, kb, kc) : 0, isValid: valid)
         }
     }
 

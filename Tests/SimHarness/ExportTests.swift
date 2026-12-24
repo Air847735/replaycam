@@ -121,6 +121,18 @@ func testSkeletonExport() async {
         check(SkeletonVideoExporter.hasPlainColours(primaries: labels.primaries, transfer: labels.transfer),
               "App 錄的片段是一般色彩，沒有骨架的畫面照原樣使用（標示：\(labels.primaries ?? "無")／\(labels.transfer ?? "無")）")
         try? FileManager.default.removeItem(at: out)
+
+        // Only a stretch. The skeleton starts at 1.0 s of the clip, so it can be told
+        // whether every picture gets the skeleton of its own moment.
+        let fromOne = analyses.map { FrameAnalysis(time: $0.time, poses: $0.time < 0.95 ? [] : [pose], angles: [], imageSize: $0.imageSize) }
+        let part = try await SkeletonVideoExporter.export(url: source, analyses: fromOne, stretch: 0.5...1.5) { _ in }
+        let (cut, cutDur, _) = try await readSamples(url: part, probeAt: probe)
+        check(cut.count == 30 && abs(cutDur - 1) < 0.01 && abs(cut.first?.pts ?? 9) < 0.001
+              && zip(cut, src[15..<45]).allSatisfy { abs(($0.barProgress ?? -1) - ($1.barProgress ?? -2)) < 0.01 },
+              "只匯出選的那一段：0.5–1.5 秒剛好 30 格，從 0 秒開始（實際 \(cut.count) 格、\(String(format: "%.2f", cutDur)) 秒）")
+        check(cut.enumerated().allSatisfy { ($0.element.probe ?? 0 > 150) == ($0.offset >= 14) },
+              "每一格畫的是那個時間的骨架（從第 \(cut.firstIndex { ($0.probe ?? 0) > 150 } ?? -1) 格開始有骨架）")
+        try? FileManager.default.removeItem(at: part)
     } catch {
         check(false, "骨架匯出失敗：\(error)")
     }

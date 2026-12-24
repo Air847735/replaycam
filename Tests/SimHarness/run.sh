@@ -26,7 +26,8 @@ APP_NAMES=(CameraManager.swift SkeletonVideoExporter.swift PoseDetector.swift Vi
            CaptureMessages.swift CaptureEventMonitor.swift CaptureSessionController.swift
            ClipImporter.swift OfflineGuard.swift
            RangeStripMath.swift RangePlayback.swift ReplayMath.swift ReplayPlayer.swift LiveFilmstrip.swift
-           ClipPlayer.swift ClipTrimmer.swift ClipMetadata.swift SaveButtonState.swift BackgroundTime.swift)
+           ClipPlayer.swift ClipTrimmer.swift ClipMetadata.swift SaveButtonState.swift BackgroundTime.swift
+           PoseAnalysis.swift Theme.swift)
 APP_FILES=()
 for name in $APP_NAMES; do
   found=$(find "$SRC" -name "$name" -type f | head -1)
@@ -113,7 +114,7 @@ for name in $GROUP_NAMES; do
     UNFINISHED+=($name)
   fi
 done
-if [ "$1" = "-v" ]; then grep -v "^結果：" "$OUT/test.log"; else grep -E "❌|Terminating app|Abort trap" "$OUT/test.log"; fi
+if [ "$1" = "-v" ]; then grep -v "^結果：" "$OUT/test.log"; else grep -E "❌|略過|Terminating app|Abort trap" "$OUT/test.log"; fi
 for name in $UNFINISHED; do echo "‼️ 「$name」這一組沒有跑完（當機或逾時），詳見 $OUT/test_$name.log"; done
 echo "結果：$PASSED/$TOTAL 通過"
 echo "（耗時 ${TOOK} 秒；完整紀錄：$OUT/test.log）"

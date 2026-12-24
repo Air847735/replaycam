@@ -38,6 +38,7 @@ final class CameraManager: ObservableObject {
     /// Why the camera is paused, when iOS tells us.
     @Published var interruptionMessage: String?
 
+    /// Which camera is used. Set it before starting; `switchCamera()` changes it afterwards.
     @Published var currentPosition: AVCaptureDevice.Position = .back
     /// Frame rate actually in use; drives the delay / save-length limits in the UI.
     @Published var activeFPS: Int = 30
@@ -51,7 +52,6 @@ final class CameraManager: ObservableObject {
 
     /// Frame rate the user asked for (Settings).
     nonisolated(unsafe) var targetFPS: Int32 = 30
-    nonisolated(unsafe) var cameraPosition: AVCaptureDevice.Position = .back
 
     private static let log = Logger(subsystem: "com.tiss.ReplayCam", category: "camera")
     /// How much history survives a memory warning.
@@ -181,9 +181,7 @@ final class CameraManager: ObservableObject {
 
     func switchCamera() {
         endReplay()
-        let newPosition: AVCaptureDevice.Position = (cameraPosition == .back) ? .front : .back
-        cameraPosition = newPosition
-        currentPosition = newPosition
+        currentPosition = (currentPosition == .back) ? .front : .back
         // Show "starting" instead of the other camera's last picture.
         isRunning = false
         delayedPicture.image = nil
@@ -301,7 +299,7 @@ final class CameraManager: ObservableObject {
         events.start(for: newSession) { [weak self] event in self?.handle(event) }
         session.start(
             newSession,
-            position: cameraPosition,
+            position: currentPosition,
             requestedFPS: requested,
             orientation: CaptureSessionController.videoOrientation(for: UIDevice.current.orientation)
         ) { [weak self] result in

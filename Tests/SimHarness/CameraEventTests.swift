@@ -146,8 +146,13 @@ func testCaptureEvents() async {
 
     // ── Starting the camera where there is none ──
     camera.switchCamera()
-    check(camera.currentPosition == .front && camera.cameraPosition == .front && !camera.isRunning,
-          "切換鏡頭：立刻換成另一顆並回到啟動中")
+    check(camera.currentPosition == .front && !camera.isRunning, "切換鏡頭：立刻換成另一顆並回到啟動中")
+    // The page undoes 左右翻轉 whenever this changes. It has to, also when the front camera was the first one.
+    let selfie = CameraManager()
+    selfie.currentPosition = .front
+    selfie.switchCamera()
+    check(selfie.currentPosition == .back, "預設用前鏡頭時，第一次切換就換成後鏡頭，畫面知道換了")
+    selfie.stop()
     for _ in 0..<30 where camera.errorMessage.isEmpty { await settle(0.1) }
     check(camera.errorMessage == "找不到相機", "沒有相機時（模擬器）顯示「找不到相機」，不會當機")
     await settle(0.7)

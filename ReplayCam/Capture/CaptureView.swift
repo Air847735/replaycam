@@ -64,7 +64,7 @@ struct CaptureView: View {
         delay = defaultDelay
         camera.setDelay(delay)
         camera.applyFPSSetting(recordingFPS)
-        camera.cameraPosition = (defaultCamera == AppSettings.Camera.front) ? .front : .back
+        camera.currentPosition = (defaultCamera == AppSettings.Camera.front) ? .front : .back
         isMirrored = false
         camera.checkPermissions()
     }

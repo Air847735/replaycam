@@ -257,11 +257,9 @@ xcrun simctl spawn booted log show --last 2m --style compact --predicate 'proces
 | 分支 | 說明 |
 |------|------|
 | `main` | 重構前的版本 |
-| `refactor/structure` | 結構重構（第一階段，步驟 0–15），行為不變 |
-| `feature/mediapipe-pose` | 從 `refactor/structure` 分出：骨架模型由 Apple Vision 換成 MediaPipe |
-| `feature/pose-import` | 從 `feature/mediapipe-pose` 分出：匯入影片做骨架分析（第二階段，步驟 16–20），含外來影片的處理 |
+| `feature/pose-import` | 重構後的版本，全部內容都在這一個分支：結構重構（步驟 0–15）、骨架模型由 Apple Vision 換成 MediaPipe、匯入影片做骨架分析（步驟 16–20，含外來影片的處理）、擋掉 MediaPipe 的使用統計 |
 
-三個分支是一個接一個往下開的，所以 `feature/pose-import` 包含全部內容。
+重構後的版本只用這一個分支。做的時候原本分成三個分支，一個接一個往下開（`refactor/structure` → `feature/mediapipe-pose` → `feature/pose-import`）；2026-12-24 起前兩個分支的名稱刪掉了，它們的提交都還在 `feature/pose-import` 的歷史裡。要回去看那兩個階段做完時的樣子：`6379cfa`（重構做完，骨架模型還是 Apple Vision）、`a202cb1`（換成 MediaPipe，還沒有匯入功能）。
 
 **提交時要注意**：工作目錄裡有幾樣東西刻意沒有納入 git——`docs/` 底下的報告（`.docx`）與錄影、`image/`、`logo/`、`qrcode/`。這個 GitHub 倉庫不用登入就讀得到，推上去等於公開。提交時指名要加的檔案或資料夾（例如 `git add ReplayCam Tests CLAUDE.md`），不要在根目錄用 `git add -A` 或 `git add .`。
 

@@ -19,6 +19,10 @@ ReplayCam/
 
 Tests/SimHarness/               # 模擬器測試（不屬於 Xcode target，不影響 App 建置）
 THIRD_PARTY_NOTICES.md          # 用到的第三方套件與模型（MediaPipe）：來源、版本、授權
+APP_STORE_CHECKLIST.md          # 上架要填的內容（2026-06 寫的，還停在第一版）
+APP_STORE_SUBMISSION.md         # 上架流程（2026-06 寫的，還停在第一版）
+ROADMAP.md                      # 功能規劃（2026-06 寫的，之後做完的沒有勾）
+docs/privacy-policy.html        # 隱私權政策（2026-06 寫的；線上那份在哪裡、要補什麼，見「App Store 現況」）
 docs/ReplayCam_重構Prompt.md     # 重構與新功能的規格（資料、步驟、已知問題）；畫面與美術那幾節已被 2026-12-24 的重新設計取代。目前只在本機，未納入 git
 ```
 
@@ -303,7 +307,7 @@ PoseAnalysisResultView → ReadingChooserSheet（選擇要看的角度和速度�
 - 自動附上的資料可以整個關掉，也可以在郵件裡刪掉。裡面沒有影片內容，也沒有片段和資料夾的名稱（有測試）。附了什麼，頁面上那段說明就要寫什麼，增減時兩邊一起改。補幀數來自 `ClipMetadata`，「錄出來的影片幀數不正常」這類問題就靠它判斷
 - `mailto:` 連結裡的文字是自己編碼的，只留英文字母和數字。**不要改用 `.urlQueryAllowed`**：`&` 會把內文從中間切斷，`+` 在有些郵件 App 裡會變成空白
 - 打開別的郵件 App 時，App 無從得知信到底寄了沒有，所以回來之後會問「郵件寄出了嗎？」。寫的內容會一直留著，確定寄出才清掉
-- 上架時，App Store 審查指南 1.5 要求 App 裡和支援網址上都要有容易聯絡到開發者的方式，可以用同一個信箱
+- App Store 審查指南 1.5 要求 App 裡和支援網址上都要有容易聯絡到開發者的方式。隱私權政策上已經公開了中心的一個聯絡信箱，這裡用同一個最一致
 
 ## 第三方套件：MediaPipe
 
@@ -343,6 +347,8 @@ xcrun simctl boot "iPhone 17 Pro"
 Tests/SimHarness/run.sh        # 加 -v 顯示每一項
 ```
 
+同時開著好幾台模擬器時，用的是清單上第一台 iPhone，整次測試都在那一台；要換別台，前面加 `SIM_DEVICE="名稱或編號"`。測試途中那一台不能關機，否則每一組都會變成「沒有跑完」。
+
 - 純邏輯：匯出時間軸、格式選擇與各幀率的上限、緩衝、日期分組、每天的總時長、拍攝頁規則、按鈕與小視窗的位置、每幀時間規則、相機文字與方向、時間軸（抓把手、最短長度、循環）、回放規則、邊分析邊播放的規則（分析快、慢、中途變慢）、角度計算、速度計算（已知速度的動作、來回擺動的最高速度、左右認反、辨識不到、時間間隔不一）、曲線資料與刻度、選擇要看的內容與它存進設定的文字、表格的高度、在人形上點部位（最小的 iPhone 橫放到 iPad）、骨架影片的尺寸與色彩規則
 - 餵合成畫面：每幀處理、延遲播放流程（緩衝 → 延遲畫面 → 回放 → 選一段存檔 → 中斷 → 中斷時存檔 → 恢復）、匯出、存檔流程（含失敗後再試一次、離開 App 造成的失敗自己重做）、骨架影片匯出（整支與一段）
 - 回放與播放器：播放、速度、一張一張看（含 120fps、剛按下暫停時）、拉把手、循環、連續拖曳時不排隊、拔掉耳機、關掉之後不再播放、跟在分析後面播（等、開始、追上時停下來、接著播）；另存一段的長度、內容、日期、檔名、失敗時不留檔
@@ -361,7 +367,7 @@ Tests/SimHarness/run.sh        # 加 -v 顯示每一項
 **確認 App 沒有連網的方法**（升級 MediaPipe 後要重做）：在模擬器裡開 App、做一次骨架分析，然後看系統的網路紀錄：
 
 ```bash
-xcrun simctl spawn booted log show --last 2m --style compact --predicate 'process == "ReplayCam" AND subsystem == "com.apple.CFNetwork"'
+xcrun simctl spawn "iPhone 17 Pro" log show --last 2m --style compact --predicate 'process == "ReplayCam" AND subsystem == "com.apple.CFNetwork"'
 ```
 
 正常的結果是每次分析只有一組「Task … resuming」緊接著「finished with error [-1009]」，沒有任何「creating secure tcp or quic connection」。出現後者就表示有請求出了 App（如果下一行是「ATS failed system trust」，是被第二道擋下的，資料沒有送出，但第一道已經失效）。用 `nettop -p <App 的 PID>` 也看得到連線，但它一秒才看一次，被擋下的連線只存在零點幾秒，常常看不到，不能只靠它。
@@ -383,14 +389,29 @@ xcrun simctl spawn booted log show --last 2m --style compact --predicate 'proces
 
 匯入影片用的是系統的照片挑選器與檔案挑選器，不需要任何新的權限。
 
+## App Store 現況（2026-12-26 查的）
+
+App 已經在架上（[App Store 頁面](https://apps.apple.com/tw/app/id6776966446)）：2026-06-08 第一版，6 月 13 日起是 2.0 版。重構後的版本還沒有送審過。已經裝了舊版的人會直接更新上來，所以「使用者資料要相容」那幾條不能破。
+
+下一版送審之前要處理：
+
+- **版本號**：專案裡還是 2.0（1），和架上的一樣，要改成更大的
+- **隱私權政策的連結是壞的**：App Store 上填的是 `https://stcm.tiss.org.tw/privacy-policy.htm`（404），頁面其實在 `privacy-policy.html`，少了最後一個字母。在 App Store Connect 改，[要等下一版上架才會生效](https://developer.apple.com/help/app-store-connect/manage-app-information/manage-app-privacy)；請網站管理者讓舊網址也能打開比較快。`APP_STORE_CHECKLIST.md` 裡寫的 GitHub 網址也是 404
+- **隱私權政策的內容**：沒有提到骨架分析用的 MediaPipe、匯入影片、問題回饋。寫著不收集 Email，但使用者寄問題回饋來的時候，中心會收到對方的信箱和附上的裝置資料。「清除所有片段」這顆按鈕現在叫「刪除全部片段」。線上那份還多一個錯字（「不整合 any 第三方分析」）
+- **App 裡要有隱私權政策的連結**（[審查指南](https://developer.apple.com/app-store/review/guidelines/) 5.1.1(i)），現在沒有
+- **App 自己的隱私權清單**：見「已知問題」最後一項
+- **商店的說明與截圖**都是舊版的。說明裡寫「17 個關節」，現在的骨架是 13 個點
+
 ## Git 分支
 
 | 分支 | 說明 |
 |------|------|
-| `main` | 重構前的版本 |
-| `v2-refactor` | 重構後的版本（第二版），全部內容都在這一個分支：結構重構（步驟 0–15）、骨架模型由 Apple Vision 換成 MediaPipe、匯入影片做骨架分析（步驟 16–20，含外來影片的處理）、擋掉 MediaPipe 的使用統計、畫面與美術重新設計（含立即回放、另存一段） |
+| `main` | 重構前的版本。App Store 上的 2.0 版是其中的 `2c5bb5f`（2026-06-12），之後只多了 `b769903`（2026-12-22，拍攝與匯出的修正） |
+| `v2-refactor` | 重構後的版本（第二版），全部內容都在這一個分支：結構重構（步驟 0–15）、骨架模型由 Apple Vision 換成 MediaPipe、匯入影片做骨架分析（步驟 16–20，含外來影片的處理）、擋掉 MediaPipe 的使用統計、畫面與美術重新設計（含立即回放、另存一段）、選擇要看的角度和速度、問題回饋 |
 
 重構後的版本只用這一個分支。做的時候原本分成三個分支，一個接一個往下開（`refactor/structure` → `feature/mediapipe-pose` → `feature/pose-import`）；2026-12-24 起前兩個分支的名稱刪掉了，最後一個改名為 `v2-refactor`（規格文件與舊紀錄裡寫的 `feature/pose-import` 指的就是它）。前兩個分支的提交都還在 `v2-refactor` 的歷史裡。要回去看那兩個階段做完時的樣子：`6379cfa`（重構做完，骨架模型還是 Apple Vision）、`a202cb1`（換成 MediaPipe，還沒有匯入功能）。重新設計之前的樣子是 `e5b2380`。
+
+GitHub 上另外還有六個 2026-06 的舊分支（五個 `feature/…`、`refactor/clean-architecture`）。內容都已經併進 `main`，只有 `feature/microphone` 沒有（錄聲音，沒有採用）。
 
 **提交時要注意**：工作目錄裡有幾樣東西刻意沒有納入 git——`docs/` 底下的報告（`.docx`）與錄影、`image/`、`logo/`、`qrcode/`。這個 GitHub 倉庫不用登入就讀得到，推上去等於公開。提交時指名要加的檔案或資料夾（例如 `git add ReplayCam Tests CLAUDE.md`），不要在根目錄用 `git add -A` 或 `git add .`。
 
@@ -405,4 +426,4 @@ xcrun simctl spawn booted log show --last 2m --style compact --predicate 'proces
 - 一般色彩的影片（包含 App 自己錄的），骨架影片裡重畫過的畫面比原片略亮（最多約 11／255）；沒辨識到人而原樣寫出的畫面則和原片相同，所以這兩種畫面之間有細微的亮度差
 - 匯入時沒有進度顯示，也不能取消（只存在 iCloud 的影片要先下載，可能很久）
 - 首頁寫的「看見 N 秒前的自己」是照設定的幀率算的。如果打開後那顆鏡頭做不到、自動降了幀率，延遲的上限會變長，實際的秒數可能比首頁寫的多（只有設定的延遲超過該幀率上限時才會遇到）
-- App 自己沒有隱私權清單（`PrivacyInfo.xcprivacy`）。App 用到 `UserDefaults`、檔案建立日期（`ClipStore`）和開機後經過的時間（`PoseAnalysis` 的 `systemUptime`），這三種都在 Apple 要求寫明使用理由的清單裡；[2024-05-01 起沒寫的 App 不能上架](https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api)，所以上架 App Store 之前要補
+- App 自己沒有隱私權清單（`PrivacyInfo.xcprivacy`）。App 用到 `UserDefaults`、檔案建立日期（`ClipStore`）和開機後經過的時間（`PoseAnalysis` 的 `systemUptime`），這三種都在 Apple 要求寫明使用理由的清單裡。[Apple 的文件](https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api)說 2024-05-01 起沒寫的 App 不收；git 歷史裡從來沒有這個檔案，2.0 版還是上架了，但不能指望下一次也會過，送審之前要補

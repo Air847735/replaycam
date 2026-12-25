@@ -5,6 +5,7 @@
 #   Tests/SimHarness/run.sh -v     # every check
 #
 # Needs a booted iOS Simulator (any iPhone):  xcrun simctl boot "iPhone 17 Pro"
+# With several running, the first iPhone is used; SIM_DEVICE="<name or id>" picks another.
 # The simulator has no camera, so the tests feed synthetic frames into the app's
 # real capture/buffer/export code. Timing checks need the Mac awake and not
 # heavily loaded; the script holds off sleep while it runs.
@@ -77,6 +78,12 @@ if [ ! -x "$OUT/harness_bin" ]; then
 fi
 [ -n "$COMPILE_ONLY" ] && exit 0
 
+# ── Which simulator ──
+# Chosen once, by its id. With plain "booted", simctl takes any running one, which may
+# be one that somebody else shuts down in the middle of the tests.
+DEVICE="${SIM_DEVICE:-$(xcrun simctl list devices booted | sed -nE 's/^ *iPhone.*\(([0-9A-F-]{36})\) \(Booted\).*/\1/p' | head -1)}"
+if [ -z "$DEVICE" ]; then echo "‼️ 沒有開著的 iPhone 模擬器。請先執行：xcrun simctl boot \"iPhone 17 Pro\""; exit 2; fi
+
 # ── Run ──
 # The tests are in groups that do not depend on each other (see Main.swift). They run
 # at the same time, each as its own process with its own home and temporary folder, so
@@ -89,10 +96,10 @@ run_group() {
   SIMCTL_CHILD_DYLD_FRAMEWORK_PATH="${(j.:.)FRAMEWORK_DIRS}" SIMCTL_CHILD_REPLAYCAM_POSE_MODEL="$POSE_MODEL" \
   SIMCTL_CHILD_CFFIXED_USER_HOME="$home" SIMCTL_CHILD_HOME="$home" SIMCTL_CHILD_TMPDIR="$home/tmp/" \
   SIMCTL_CHILD_REPLAYCAM_TEST_GROUP="$1" \
-    caffeinate -dimsu perl -e 'alarm 300; exec @ARGV' xcrun simctl spawn booted "$OUT/harness_bin" > "$OUT/test_$1.log" 2>&1
+    caffeinate -dimsu perl -e 'alarm 300; exec @ARGV' xcrun simctl spawn "$DEVICE" "$OUT/harness_bin" > "$OUT/test_$1.log" 2>&1
 }
 GROUP_NAMES=(${=$(SIMCTL_CHILD_DYLD_FRAMEWORK_PATH="${(j.:.)FRAMEWORK_DIRS}" SIMCTL_CHILD_REPLAYCAM_TEST_GROUP=list \
-                  xcrun simctl spawn booted "$OUT/harness_bin" 2>/dev/null)})
+                  xcrun simctl spawn "$DEVICE" "$OUT/harness_bin" 2>/dev/null)})
 if [ ${#GROUP_NAMES} -eq 0 ]; then echo "‼️ 測試程式無法在模擬器裡執行（模擬器有開機嗎？）"; exit 2; fi
 
 START=$(date +%s)

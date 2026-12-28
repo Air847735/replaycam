@@ -96,6 +96,8 @@
 
     p:last-child { margin-bottom: 0; }
 
+    ul + p, table + p { margin-top: 18px; }
+
     /* ── Table ── */
     table {
       width: 100%;
@@ -196,7 +198,7 @@
       color: rgba(255,255,255,0.85);
     }
 
-    .contact-value a {
+    p a, .contact-value a {
       color: #5ac8fa;
       text-decoration: none;
     }
@@ -208,6 +210,15 @@
       font-size: 0.82rem;
       color: rgba(255,255,255,0.25);
       line-height: 1.8;
+    }
+
+    /* ── 手機：表格的標題在上、說明在下，長的說明才不會擠成一小條 ── */
+    @media (max-width: 480px) {
+      table, tbody, tr, td { display: block; }
+      th { display: none; }
+      td { padding: 0 0 12px; }
+      td:first-child { width: auto; padding: 12px 0 2px; border-bottom: none; }
+      tr:last-child td:last-child { padding-bottom: 0; }
     }
   </style>
 </head>
@@ -223,10 +234,12 @@
 
   <!-- 前言 -->
   <div class="card card-intro">
-    <span class="date-badge">最後更新：2026 年 6 月 4 日</span>
+    <span class="date-badge">最後更新：2026 年 12 月 28 日</span>
     <p>
-      國家運動科學中心（TISS）開發之 ReplayCam 致力於保護使用者的隱私。
-      本應用程式為運動訓練延遲回放工具，所有資料處理均在您的裝置本地進行，不涉及任何雲端或伺服器。
+      ReplayCam 是國家運動科學中心（TISS）開發的運動訓練延遲回放工具。您拍攝、匯入的影片和骨架分析，都只在您的裝置上處理，ReplayCam 不會把它們上傳。
+    </p>
+    <p>
+      資料只有在您自己選擇時才會離開裝置，例如分享影片、使用 iCloud 備份，或是打開「問題回饋」的表單。
     </p>
   </div>
 
@@ -240,55 +253,124 @@
       </tr>
       <tr>
         <td>相機</td>
-        <td>錄製影像以提供即時延遲回放，幫助使用者觀察動作細節</td>
+        <td>拍攝並延遲播放，讓您看到幾秒前的動作。不錄聲音。</td>
       </tr>
       <tr>
-        <td>相片圖庫</td>
-        <td>將錄製完成的影片片段儲存至您的裝置本機</td>
+        <td>相簿</td>
+        <td>您選擇把影片存到相簿時使用。只能加入影片，不能查看相簿裡原有的內容。</td>
+      </tr>
+      <tr>
+        <td>匯入影片</td>
+        <td>透過 iOS 的選取畫面，從相簿或「檔案」挑一支影片。App 只拿得到您挑的那一支。</td>
       </tr>
     </table>
+  </div>
+
+  <!-- 影片與骨架分析 -->
+  <div class="card">
+    <h2>影片與骨架分析</h2>
+    <ul class="check">
+      <li>拍攝時，最近幾十秒的畫面只暫時放在記憶體裡，離開拍攝頁就清除。您按下儲存，才會存成影片。</li>
+      <li>存下來和匯入的影片（App 裡稱為「片段」）放在您的裝置裡，ReplayCam 不會把它們上傳到任何伺服器。</li>
+      <li>骨架分析（關節位置、角度、速度）在您的裝置上計算，使用 Google 開發的 MediaPipe 元件。影片、畫面和分析結果都不會傳給 Google 或本中心。</li>
+      <li>骨架分析只看動作，不做人臉辨識，不會用來辨認影片裡的人是誰。</li>
+    </ul>
+    <p>
+      如果您用 iCloud 或電腦備份裝置，App 裡的影片會一起存進您自己的備份，本中心看不到。
+    </p>
+  </div>
+
+  <!-- 問題回饋（個人資料保護法第 8 條要告知的事項都在這一段） -->
+  <div class="card">
+    <h2>問題回饋</h2>
+    <p>
+      在 App 的「設定 → 問題回饋」按下「填寫表單」，會打開國家運動科學中心的 Google 表單。要不要填由您決定；沒有打開表單，就不會傳送任何資料。
+    </p>
+    <table>
+      <tr>
+        <th>項目</th>
+        <th>說明</th>
+      </tr>
+      <tr>
+        <td>收集的資料</td>
+        <td>
+          您填寫的內容、Email（選填）和裝置資料。裝置資料包含 App 和系統的版本、裝置型號、拍攝設定、片段的數量和占用空間，以及最近
+          3 支錄製片段的時間、幀率、張數和畫面大小。不含影片內容和片段名稱。
+        </td>
+      </tr>
+      <tr>
+        <td>傳送的時間</td>
+        <td>
+          裝置資料在打開表單時就會傳到 Google。不想提供的話，請先關掉「附上裝置資料」再打開表單。您填寫的內容在按下「提交」後送出。
+        </td>
+      </tr>
+      <tr>
+        <td>用途</td>
+        <td>處理您回報的問題、改進 ReplayCam。Email 只用來處理這次的回饋，例如回覆您或請您補充資料。</td>
+      </tr>
+      <tr>
+        <td>使用的人</td>
+        <td>國家運動科學中心負責 ReplayCam 的人員，以電子方式查看和整理。</td>
+      </tr>
+      <tr>
+        <td>存放的地方</td>
+        <td>國家運動科學中心的 Google 表單。Google 的伺服器可能位於台灣以外的國家。</td>
+      </tr>
+      <tr>
+        <td>保留多久</td>
+        <td>Email 在處理完這次的回饋後刪除。其他內容保留到改進 ReplayCam 不再需要為止，之後刪除。</td>
+      </tr>
+      <tr>
+        <td>不提供時</td>
+        <td>不留 Email 也可以送出，但我們無法回覆您。不附裝置資料也可以送出，但可能比較難找到原因。</td>
+      </tr>
+    </table>
+    <p>
+      Google 代本中心存放和處理這些資料，並<a href="https://workspace.google.com/intl/zh-TW/security/" target="_blank" rel="noopener">承諾</a>不會出售，也不會用於廣告。打開表單時，Google 也會收到連線資料（例如 IP 位址和瀏覽器種類），依 <a href="https://policies.google.com/privacy?hl=zh-TW" target="_blank" rel="noopener">Google 隱私權政策</a>處理。
+    </p>
+    <p>
+      依個人資料保護法第 3 條，您可以向本中心查詢、請求閱覽或複製您的個人資料，也可以請求補充、更正、停止蒐集、處理、利用或刪除。請寫信到 <a href="mailto:service@tiss.org.tw">service@tiss.org.tw</a>。沒有留 Email 的話，請告訴我們送出的日期和大概的內容，我們才找得到。
+    </p>
   </div>
 
   <!-- 不收集的資料 -->
   <div class="card">
     <h2>我們不收集的資料</h2>
+    <p>除了您在「問題回饋」裡提供的內容，ReplayCam 不會收集任何資料，包括：</p>
     <ul>
-      <li>個人身份資訊（姓名、Email、電話等）</li>
+      <li>姓名、電話等個人身份資訊</li>
       <li>位置資訊</li>
       <li>裝置識別碼或廣告 ID</li>
-      <li>使用行為、分析或崩潰報告</li>
-      <li>任何生物特徵資料</li>
+      <li>使用行為、分析資料或當機報告</li>
+      <li>臉部、指紋等生物特徵資料</li>
     </ul>
-  </div>
-
-  <!-- 資料使用方式 -->
-  <div class="card">
-    <h2>資料的使用方式</h2>
-    <ul class="check">
-      <li>所有影像處理均在您的裝置本地執行</li>
-      <li>錄製的影片僅儲存於您的裝置，不上傳至任何伺服器</li>
-      <li>本應用程式不整合任何第三方分析、廣告或追蹤服務</li>
-    </ul>
+    <p>
+      ReplayCam 沒有使用任何第三方的分析、廣告或追蹤服務。如果您在 iOS 設定的「分析與改進功能」裡選擇與 App 開發者分享，Apple 會把無法識別身分的當機報告和使用統計提供給本中心。
+    </p>
   </div>
 
   <!-- 資料分享 -->
   <div class="card">
     <h2>資料分享</h2>
     <p>
-      本中心不會將您的任何資料出售、租借或以其他方式提供給第三方，
-      亦不用於任何廣告或商業目的。
+      本中心不會出售或租借您的資料，也不會用於廣告或商業目的。除了代為存放問題回饋的 Google，不會提供給其他第三方。
     </p>
+    <p>您自己分享出去的影片，由您決定交給誰。</p>
   </div>
 
   <!-- 資料刪除 -->
   <div class="card">
     <h2>資料刪除</h2>
-    <p>您可以隨時透過以下方式刪除所有本地資料：</p>
+    <p>App 裡的影片，您隨時可以刪除：</p>
     <ul class="check">
-      <li>在 App 片段庫中選擇並刪除個別影片</li>
-      <li>於設定頁面「清除所有片段」一次清空</li>
-      <li>直接從裝置解除安裝本應用程式</li>
+      <li>在片段庫中選擇並刪除影片</li>
+      <li>在設定頁一次刪除全部片段</li>
+      <li>從裝置刪除本應用程式，裡面的影片和設定會一起刪除</li>
     </ul>
+    <p>已經存到相簿、分享出去，或在您自己備份裡的影片，要在那些地方另外刪除。</p>
+    <p>
+      已經送出的問題回饋，請寫信到 <a href="mailto:service@tiss.org.tw">service@tiss.org.tw</a> 要求刪除。
+    </p>
   </div>
 
   <!-- 兒童隱私 -->
@@ -303,8 +385,7 @@
   <div class="card">
     <h2>本政策的變更</h2>
     <p>
-      若本隱私權政策有所變更，將於本頁面更新內容及修訂日期。
-      建議您定期查閱本頁面。
+      若本隱私權政策有所變更，將於本頁面更新內容及修訂日期。建議您定期查閱本頁面。
     </p>
   </div>
 

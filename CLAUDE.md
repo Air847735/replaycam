@@ -447,7 +447,7 @@ App 已經在架上（[App Store 頁面](https://apps.apple.com/tw/app/id6776966
 | `main` | 重構前的版本。App Store 上的 2.0 版是其中的 `2c5bb5f`（2026-06-12），之後只多了 `b769903`（2026-12-22，拍攝與匯出的修正） |
 | `v2-refactor` | 重構後的版本（第二版），全部內容都在這一個分支：結構重構（步驟 0–15）、骨架模型由 Apple Vision 換成 MediaPipe、匯入影片做骨架分析（步驟 16–20，含外來影片的處理）、擋掉 MediaPipe 的使用統計、畫面與美術重新設計（含立即回放、另存一段）、選擇要看的角度和速度、問題回饋 |
 
-`v2-refactor` 還沒有推到 GitHub（2026-12-28 查的），整個新版只存在這台電腦上。
+`v2-refactor` 從 2026-12-28 起 GitHub 上也有（在那之前只存在開發者的電腦上）。本機常常比 GitHub 新，要知道差多少：`git fetch` 之後看 `git log origin/v2-refactor..v2-refactor`。
 
 重構後的版本只用這一個分支。做的時候原本分成三個分支，一個接一個往下開（`refactor/structure` → `feature/mediapipe-pose` → `feature/pose-import`）；2026-12-24 起前兩個分支的名稱刪掉了，最後一個改名為 `v2-refactor`（規格文件與舊紀錄裡寫的 `feature/pose-import` 指的就是它）。前兩個分支的提交都還在 `v2-refactor` 的歷史裡。要回去看那兩個階段做完時的樣子：`6379cfa`（重構做完，骨架模型還是 Apple Vision）、`a202cb1`（換成 MediaPipe，還沒有匯入功能）。重新設計之前的樣子是 `e5b2380`。
 

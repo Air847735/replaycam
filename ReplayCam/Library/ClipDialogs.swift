@@ -19,12 +19,9 @@ struct ClipDialogs: ViewModifier {
     func body(content: Content) -> some View {
         content
             .sheet(item: $toShare) { chosen in
-                Group {
-                    if chosen.clips.count == 1 { ShareSheet.video(chosen.clips[0].url) }
-                    else { ShareSheet(items: chosen.clips.map(\.url)) }
-                }
-                .presentationDetents([.medium, .large])
-                .ignoresSafeArea()
+                ShareSheet.videos(chosen.clips.map(\.url))
+                    .presentationDetents([.medium, .large])
+                    .ignoresSafeArea()
             }
             .sheet(item: $toMove) { chosen in
                 MoveToFolderSheet(clipIDs: Set(chosen.clips.map(\.id)), onDone: onDone)

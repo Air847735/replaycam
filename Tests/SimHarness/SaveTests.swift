@@ -106,3 +106,51 @@ func testClipSaver() async {
     check(isSaved && !reason.isEmpty && added.count == 1, "真的寫不進去時（\(reason)），排除原因後再試一次就存好了")
     added.forEach { try? fm.removeItem(at: dir.appendingPathComponent($0)) }
 }
+
+/// Exporting clips: one or several → the photo library. The library itself is not touched.
+@MainActor
+func testVideosForAlbum() async {
+    print("▶︎ 匯出到相簿（一支、好幾支）")
+    struct Problem: LocalizedError { var errorDescription: String? { "空間不足。" } }
+    let videos = (1...4).map { URL(fileURLWithPath: "/clips/\($0).mp4") }
+    var album: [String] = [], tried: [String] = [], asked: [String] = []
+    /// Exports `videos`. `refuses` says which ones cannot be saved just now; `answer` is what
+    /// the user does when asked whether to try again.
+    func export(_ videos: [URL], refuses: @escaping (String) -> Error?, answer: @escaping () -> Bool) async -> (isSaved: Bool, text: String) {
+        album = []; tried = []; asked = []
+        let forAlbum = VideosForAlbum(videos)
+        let isSaved = await Saving.run("影片沒有存到相簿", waitIfAway: { false }, asksToTryAgain: { _, reason in
+            asked.append(reason)
+            return answer()
+        }, work: {
+            try await forAlbum.save { url in
+                let name = url.deletingPathExtension().lastPathComponent
+                tried.append(name)
+                if let error = refuses(name) { throw error }
+                album.append(name)
+            }
+        })
+        return (isSaved, forAlbum.savedText)
+    }
+
+    var result = await export([videos[0]], refuses: { _ in nil }, answer: { false })
+    check(result == (true, "已存到相簿") && album == ["1"] && asked.isEmpty, "一支：存好後說「已存到相簿」")
+
+    result = await export(videos, refuses: { _ in nil }, answer: { false })
+    check(result == (true, "已把 4 支影片存到相簿") && album == ["1", "2", "3", "4"] && asked.isEmpty, "四支：每一支都存一次，存好後說存了幾支")
+
+    var isFull = true
+    result = await export(videos, refuses: { isFull && ["2", "3"].contains($0) ? Problem() : nil }, answer: { isFull = false; return true })
+    check(album.sorted() == ["1", "2", "3", "4"] && tried == ["1", "2", "3", "4", "2", "3"], "有兩支沒存到：其他的照樣存，再試一次只補那兩支，不會重複（\(tried.joined(separator: " "))）")
+    check(result == (true, "已把 4 支影片存到相簿") && asked == ["4 支裡還有 2 支沒有存到。空間不足。"], "問要不要再試時，說清楚還差幾支（\(asked)）")
+
+    result = await export(videos, refuses: { $0 == "1" ? nil : Problem() }, answer: { false })
+    check(!result.isSaved && album == ["1"] && asked.count == 1, "使用者說「不存了」就停，也不會說已經存好")
+
+    result = await export(videos, refuses: { _ in Problem() }, answer: { false })
+    check(!result.isSaved && album.isEmpty && asked == ["空間不足。"], "一支都沒存到：只說原因")
+
+    var isAllowed = false
+    result = await export(videos, refuses: { _ in isAllowed ? nil : PhotoLibrarySaver.SaveError.noPermission }, answer: { isAllowed = true; return true })
+    check(result.isSaved && tried == ["1", "1", "2", "3", "4"] && asked.count == 1 && asked[0].hasPrefix("需要相簿權限"), "沒有相簿權限：不用每一支都試，直接說要去哪裡打開")
+}

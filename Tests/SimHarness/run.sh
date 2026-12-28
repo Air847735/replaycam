@@ -29,6 +29,7 @@ APP_NAMES=(CameraManager.swift SkeletonVideoExporter.swift PoseDetector.swift Vi
            ClipImporter.swift OfflineGuard.swift
            RangeStripMath.swift RangePlayback.swift ReplayMath.swift ReplayPlayer.swift LiveFilmstrip.swift
            ClipPlayer.swift ReadyFootage.swift ClipTrimmer.swift ClipMetadata.swift SaveButtonState.swift Saving.swift
+           PhotoLibrarySaver.swift
            PoseAnalysis.swift Theme.swift StageCorners.swift AppPresence.swift
            Feedback.swift AppSettings.swift)
 APP_FILES=()

@@ -39,8 +39,7 @@ enum Saving {
 @MainActor
 private enum TryAgainQuestion {
     static func ask(_ problem: String, reason: String) async -> Bool {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        guard let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first else { return false }
+        guard let scene = AppPresence.frontScene else { return false }
         // In a window of its own. A page can only show one thing at a time, and if it is
         // closed, a question it was showing disappears with it, unanswered.
         let window = UIWindow(windowScene: scene)

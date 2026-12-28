@@ -36,6 +36,7 @@ struct Harness {
             await testRotation()
             await testExportFailure()
             await testClipSaver()
+            await testVideosForAlbum()
             await testClipImport()
             await testFeedback()
         }),

@@ -11,7 +11,7 @@ nonisolated enum SaveButtonState: Equatable {
     /// be used again.
     case saved
 
-    /// How long the button says "已存到片段庫", in seconds.
+    /// How long the app says that something was saved, in seconds.
     static let savedNoticeSeconds: Double = 2.5
 
     /// The button's text; `action` is what it says when it is ready.

@@ -40,9 +40,9 @@ function fillForm() {
     .setDescription(
       // 先說不用登入：很多人看到是 Google 的頁面，會以為要登入才能填。
       '遇到問題，或想要新功能，都可以告訴我們。不用登入 Google，填完前兩題就能送出。\n\n' +
-      '你填的內容會存在 Google 表單裡，由國家運動科學中心用來改進 ReplayCam。')
+      '您填的內容會存在 Google 表單裡，由國家運動科學中心用來改進 ReplayCam。')
     .setConfirmationMessage(
-      '收到了，謝謝你！\n\n有留 Email 的話，需要時我們會寫信給你。現在可以關掉這一頁。');
+      '收到了，謝謝您！\n\n有留 Email 的話，需要時我們會寫信給您。現在可以關掉這一頁。');
 
   form.setCollectEmail(false)            // 打開的話，Email 會變成一定要填
     .setLimitOneResponsePerUser(false)   // 打開的話，要登入 Google 才能填
@@ -76,10 +76,10 @@ function fillForm() {
     .setChoiceValues(['每次都會', '有時候會', '只發生過一次']);
 
   form.addTextItem()
-    .setTitle('你的 Email')
+    .setTitle('您的 Email')
     .setHelpText(
-      '想收到回覆再填，不填也可以送出。需要你補充截圖或影片時，我們也會寄到這裡。\n' +
-      'Email 只用來處理這次的回饋。想查詢、更正或刪除，請寫信到 service@tiss.org.tw。')
+      '歡迎留下 Email，讓我們可以回覆您，需要時也能請您補充截圖或影片。不方便提供的話，也可以直接送出。\n' +
+      'Email 只用來處理這次的回饋。如需查詢、更正或刪除，請寫信到 service@tiss.org.tw。')
     .setValidation(FormApp.createTextValidation()
       .setHelpText('Email 好像打錯了，請再看一次。')
       .requireTextIsEmail()

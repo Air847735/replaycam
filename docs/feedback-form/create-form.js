@@ -51,6 +51,7 @@ function fillForm() {
     .setAllowResponseEdits(false)
     .setProgressBar(false);
 
+  // 題目下面都不放說明，標題自己要看得懂。
   form.addMultipleChoiceItem()
     .setTitle('跟哪個部分有關？')
     .setChoiceValues([
@@ -65,21 +66,14 @@ function fillForm() {
 
   form.addParagraphTextItem()
     .setTitle('發生了什麼事？或想要什麼功能？')
-    .setHelpText(
-      '遇到問題：寫下做了什麼、看到什麼。跟某支影片有關的話，也寫一下大約幾點錄的。\n' +
-      '想要新功能：寫下想做到什麼、什麼時候會用到。')
     .setRequired(true);
 
   form.addMultipleChoiceItem()
     .setTitle('這個問題多常發生？')
-    .setHelpText('想要新功能的話，這題不用填。')
     .setChoiceValues(['每次都會', '有時候會', '只發生過一次']);
 
   form.addTextItem()
     .setTitle('您的 Email')
-    .setHelpText(
-      '歡迎留下 Email，讓我們可以回覆您，需要時也能請您補充截圖或影片。不方便提供的話，也可以直接送出。\n' +
-      'Email 只用來處理這次的回饋。如需查詢、更正或刪除，請寫信到 service@tiss.org.tw。')
     .setValidation(FormApp.createTextValidation()
       .setHelpText('Email 好像打錯了，請再看一次。')
       .requireTextIsEmail()
@@ -87,8 +81,5 @@ function fillForm() {
 
   // App 打開表單時會把資料填進這一題，所以之後可以改字，但不要刪掉重做。
   form.addParagraphTextItem()
-    .setTitle('裝置資料')
-    .setHelpText(
-      '從 ReplayCam 打開時會自動填好，幫我們更快找到原因。裡面沒有影片，也沒有片段的名稱，不想提供的可以刪掉。\n' +
-      '沒有自動填的話，可以寫手機型號和系統版本。');
+    .setTitle('裝置資料');
 }

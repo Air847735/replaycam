@@ -79,7 +79,7 @@ function fillForm() {
     .setTitle('你的 Email')
     .setHelpText(
       '想收到回覆再填，不填也可以送出。需要你補充截圖或影片時，我們也會寄到這裡。\n' +
-      'Email 只用來處理這次的回饋，處理完就刪除。想查詢、更正或刪除，請寫信到 service@tiss.org.tw。')
+      'Email 只用來處理這次的回饋。想查詢、更正或刪除，請寫信到 service@tiss.org.tw。')
     .setValidation(FormApp.createTextValidation()
       .setHelpText('Email 好像打錯了，請再看一次。')
       .requireTextIsEmail()

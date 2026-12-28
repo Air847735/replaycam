@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 
 // MARK: - ExportTimeline
 
@@ -114,4 +114,27 @@ func testFrameBuffer() {
     for i in 0..<(120 * 25) { hi.append(TimestampedFrame(jpegData: Data(), timestamp: t - 25 + Double(i) / 120.0)) }
     check(abs(hi.duration - 20) < 0.5, "120fps 只保留約 20 秒（實得 \(String(format: "%.2f", hi.duration))）")
     check(hi.findFrame(nearTimestamp: t - 20) != nil, "120fps 時 20 秒前的畫面找得到")
+}
+
+// MARK: - Appearance
+
+@MainActor
+func testAppearance() {
+    print("▶︎ 外觀設定（淺色、深色、跟隨系統）")
+    let name = "test.appearance"
+    let saved = UserDefaults(suiteName: name)!
+    saved.removePersistentDomain(forName: name)
+    /// What the app finds when it opens.
+    func found() -> Appearance { AppStorage(wrappedValue: AppSettings.appearance, AppSettings.Key.appearance, store: saved).wrappedValue }
+
+    check(found() == .light, "沒有選過的時候是淺色")
+    // The words are saved on the user's phone: they must never change.
+    let words = ["light", "dark", "system"]
+    let read = words.map { word in saved.set(word, forKey: "appearance"); return found() }
+    check(read == [.light, .dark, .system] && Appearance.allCases.map(\.rawValue) == words, "以前存下來的選擇讀得回來")
+    saved.set("sepia", forKey: "appearance")
+    check(found() == .light, "看不懂的內容當作沒有選過")
+    check(Appearance.allCases.map(\.name) == ["淺色", "深色", "跟隨系統"]
+          && Appearance.allCases.map(\.interfaceStyle) == [.light, .dark, .unspecified], "三個選項各自對到淺色、深色、手機的設定")
+    saved.removePersistentDomain(forName: name)
 }

@@ -7,6 +7,7 @@ struct SettingsView: View {
     @AppStorage(AppSettings.Key.recordingFPS) private var recordingFPS: Int = AppSettings.defaultRecordingFPS
     @AppStorage(AppSettings.Key.defaultCamera) private var defaultCamera: String = AppSettings.defaultCamera
     @AppStorage(AppSettings.Key.shownReadings) private var shownReadings = ReadingChoice.standard
+    @AppStorage(AppSettings.Key.appearance) private var appearance = AppSettings.appearance
     @ObservedObject private var store = ClipStore.shared
     /// What the cameras of this device can do. Empty: not known.
     @State private var backFormats: [CaptureFormatCandidate] = []
@@ -32,6 +33,19 @@ struct SettingsView: View {
                     Text("骨架分析")
                 } footer: {
                     Text("影片下方要顯示哪些部位的角度和速度。分析時也可以只為那一支影片另外選。")
+                        .font(.footnote).foregroundStyle(Theme.inkSoft)
+                }
+                Section {
+                    row {
+                        Picker("外觀", selection: $appearance) {
+                            ForEach(Appearance.allCases, id: \.self) { Text($0.name).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                    }
+                } header: {
+                    Text("外觀")
+                } footer: {
+                    Text("拍攝、播放和分析的畫面一律是黑底。")
                         .font(.footnote).foregroundStyle(Theme.inkSoft)
                 }
                 Section("片段") {

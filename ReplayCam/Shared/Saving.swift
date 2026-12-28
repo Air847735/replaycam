@@ -45,6 +45,8 @@ private enum TryAgainQuestion {
         // closed, a question it was showing disappears with it, unanswered.
         let window = UIWindow(windowScene: scene)
         window.windowLevel = .alert
+        // Light or dark like the app (see RootView).
+        window.overrideUserInterfaceStyle = scene.keyWindow?.overrideUserInterfaceStyle ?? .unspecified
         window.rootViewController = UIViewController()
         window.isHidden = false
         defer { window.isHidden = true }

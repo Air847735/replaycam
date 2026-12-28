@@ -22,6 +22,7 @@ struct Harness {
             testReplayMath()
             testReadyFootage()
             testCaptureMessages()
+            testAppearance()
             testReadingSeries()
             testReadingChoice()
             testReadingTableLayout()

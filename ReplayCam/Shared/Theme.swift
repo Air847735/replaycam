@@ -4,8 +4,8 @@ import SwiftUI
 /// of repeating the numbers.
 ///
 /// Two kinds of screen:
-/// - Pages (home, library, settings) are bright, so they can be read in a sports hall
-///   or outdoors, and follow the phone's light/dark setting.
+/// - Pages (home, library, settings) are light or dark, as chosen in the settings
+///   (`Appearance`).
 /// - Screens with video on them (capture, player, analysis) are always black.
 ///
 /// Two colours always mean the same thing on every time strip: the **white line** is
@@ -19,7 +19,7 @@ enum Theme {
     static let sky   = Color(hex: 0x74CCF2)
     static let green = Color(hex: 0x00A988)
 
-    // MARK: - Pages (follow light/dark)
+    // MARK: - Pages (light, dark)
 
     static let page     = Color(light: 0xF1F5F9, dark: 0x071526)
     static let card     = Color(light: 0xFFFFFF, dark: 0x0F2440)

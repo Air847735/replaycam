@@ -29,18 +29,19 @@ private struct PageNavigationBar: ViewModifier {
     }
 }
 
-/// The institute's logo, at the end of a page. Its lettering is black, so in dark mode it
-/// is set on white.
+/// The institute's logo, at the end of a page. Its lettering is black and part of its blue
+/// is nearly as dark as a dark page, so there the whole logo is white.
 struct InstituteLogo: View {
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         Image("tiss_logo")
+            .renderingMode(colorScheme == .dark ? .template : .original)
             .resizable()
             .scaledToFit()
+            .foregroundStyle(.white)
             .frame(height: 44)
             .padding(.horizontal, 14).padding(.vertical, 6)
-            .background(colorScheme == .dark ? Color.white.opacity(0.94) : .clear, in: RoundedRectangle(cornerRadius: 12))
             .frame(maxWidth: .infinity)
             .accessibilityLabel("國家運動科學中心")
     }

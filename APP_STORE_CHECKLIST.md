@@ -32,7 +32,7 @@
 | ☐ | 改版本號 | 模型 | 專案裡還是 2.0（1），和架上一樣，上傳會被拒絕。`project.pbxproj` 的 `MARKETING_VERSION` 有兩處（Debug、Release）要一起改。改動很大，建議 3.0，由使用者決定。版本號換了之後，建置號可以從 1 開始；同一個版本每上傳一次要加 1 |
 | ☐ | 補隱私權清單 `PrivacyInfo.xcprivacy` | 模型 | 沒有的話可能傳不上去。內容見下面 |
 | ☐ | 隱私權政策放上網站 | 人 | `docs/privacy-policy.html` 已經改好，網站上還是 6 月那一份，和新版不符。中心核可後換上去，「最後更新」改成放上去那一天。檔名和位置不能變：App 裡的連結寫死在 `Settings/WebPage` |
-| ☐ | 改正隱私權政策連結 | 人 | App Store Connect 上改成 `https://stcm.tiss.org.tw/privacy-policy.html`（少了最後一個字母）。[要等下一版上架才會生效](https://developer.apple.com/help/app-store-connect/manage-app-information/manage-app-privacy) |
+| ☐ | 改正隱私權政策連結 | 人 | App Store Connect 上改成 `https://stcm.tiss.org.tw/privacy-policy.html`（少了最後一個字母）。[要等下一版上架才會生效](https://developer.apple.com/help/app-store-connect/manage-app-information/manage-app-privacy)，想早點修好的話，請網站管理者讓舊網址也打得開 |
 | ☐ | 重填隱私權標示 | 人 | 問題回饋會收資料，「不收集資料」不能再用。先填好儲存，**新版上架那一天才按「發佈」**。見下面 |
 | ☐ | 決定 Mac 與 Apple Vision 要不要繼續提供 | 人 | 見下面 |
 | ☐ | 換掉商店文字 | 人 | 建立新版本時，舊的說明會自動帶過去，裡面寫著「17 個關節」「最愛自動置頂」，都不對了。草稿見下面 |

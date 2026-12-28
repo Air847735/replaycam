@@ -19,12 +19,13 @@ ReplayCam/
 
 Tests/SimHarness/               # 模擬器測試（不屬於 Xcode target，不影響 App 建置）
 THIRD_PARTY_NOTICES.md          # 用到的第三方套件與模型（MediaPipe）：來源、版本、授權
-APP_STORE_CHECKLIST.md          # 上架要填的內容（2026-06 寫的，還停在第一版）
-APP_STORE_SUBMISSION.md         # 上架流程（2026-06 寫的，還停在第一版）
-ROADMAP.md                      # 功能規劃（2026-06 寫的，之後做完的沒有勾）
+ROADMAP.md                      # 開發紀錄與規劃：每一版做了什麼、還沒做什麼、決定不做什麼（提議新功能之前先看）
+APP_STORE_CHECKLIST.md          # 下一版送審前要做完的事、商店要填的內容（草稿）
+APP_STORE_SUBMISSION.md         # 送審的操作步驟
 docs/privacy-policy.html        # 隱私權政策（2026-12-28 改過，還沒放上網站，見「App Store 現況」）
 docs/feedback-form/             # 問題回饋的 Google 表單：全部的文字與設定（create-form.js）、標題圖
-docs/ReplayCam_重構Prompt.md     # 重構與新功能的規格（資料、步驟、已知問題）；畫面與美術那幾節已被 2026-12-24 的重新設計取代。目前只在本機，未納入 git
+docs/ReplayCam_重構Prompt.md     # 重構時的規格，已經做完，只當紀錄（哪幾節還有效寫在它的開頭）。只在本機，未納入 git
+docs/ReplayCam_iOS開發報告.docx  # 給人看的開發報告（Word）。只在本機，未納入 git
 ```
 
 **引用規則**：`Capture/` 和 `Pose/` 互不引用。兩者都可以引用 `Library/`（片段存在哪、怎麼列出）和 `Shared/`；`Library/` 和 `Shared/` 不能反過來引用 `Capture/` 或 `Pose/`。
@@ -227,7 +228,7 @@ PoseAnalysisResultView → ReadingChooserSheet（選擇要看的角度和速度�
 
 ### `LibraryView`：一頁三用
 
-片段庫、資料夾內頁（給 `folder`）、骨架分析的選片頁（給 `onSelectClip`、`onImportedClip`）是同一個畫面。資料夾最多往下 5 層。刪除資料夾時裡面的影片不會刪，會回到「未分類」。
+片段庫、資料夾內頁（給 `folder`）、骨架分析的選片頁（給 `onSelectClip`、`onImportedClip`）是同一個畫面。片段一律依時間排，最愛不會排到前面（2.0 版會），要看最愛用篩選。資料夾最多往下 5 層。刪除資料夾時裡面的影片不會刪，會回到「未分類」。
 
 多選的時候可以換篩選（全部／未分類／最愛）。標題的數量、「全選」和下面的按鈕都只算畫面上看得到的；看不到的仍然記著，換回來還是勾著的。
 
@@ -404,25 +405,40 @@ xcrun simctl spawn "iPhone 17 Pro" log show --last 2m --style compact --predicat
 ## 權限（已設定在 project.pbxproj 的 build settings）
 - `NSCameraUsageDescription`
 - `NSPhotoLibraryAddUsageDescription`
-- `NSPhotoLibraryUsageDescription`
+- `NSPhotoLibraryUsageDescription`（App 只要求「加入照片」，這一段現在不會跳出來）
 
 匯入影片用的是系統的照片挑選器與檔案挑選器，不需要任何新的權限。
 
-## App Store 現況（2026-12-26 查的）
+## 做事方式
 
-App 已經在架上（[App Store 頁面](https://apps.apple.com/tw/app/id6776966446)）：2026-06-08 第一版，6 月 13 日起是 2.0 版。重構後的版本還沒有送審過。已經裝了舊版的人會直接更新上來，所以「使用者資料要相容」那幾條不能破。
+使用者要求的，改這個專案時照做：
 
-App 對資料的做法有改變時（多附一項資料、片段改放別的地方、開始連網或錄聲音），`docs/privacy-policy.html` 也要跟著改。
+- 一次改一件，照嚴重程度排。改完先跑測試、用 Xcode 建置，確認沒有影響別的功能，再做下一件
+- 每一件一個本機提交。推送到 GitHub 要使用者說了才做；不要另外開分支
+- 哪些真的驗證過、哪些只能在真機確認，分開講清楚，不要把沒驗證的說成做好了
+- 用繁體中文、白話文回覆
 
-下一版送審之前要處理：
+## 文件
 
-- **版本號**：專案裡還是 2.0（1），和架上的一樣，要改成更大的
-- **隱私權政策的連結是壞的**：App Store 上填的是 `https://stcm.tiss.org.tw/privacy-policy.htm`（404），頁面其實在 `privacy-policy.html`，少了最後一個字母。在 App Store Connect 改，[要等下一版上架才會生效](https://developer.apple.com/help/app-store-connect/manage-app-information/manage-app-privacy)；請網站管理者讓舊網址也能打開比較快。`APP_STORE_CHECKLIST.md` 裡寫的 GitHub 網址也是 404
-- **隱私權政策的內容**：倉庫裡的 `docs/privacy-policy.html` 已經改好（2026-12-28），網站上的還是 6 月那份，和現在的 App 不符（寫著不涉及任何雲端或伺服器、不收集 Email，沒有提到骨架分析、匯入影片和問題回饋，還有一個錯字「不整合 any 第三方分析」）。送審之前換上去，「最後更新」改成放上去那一天。換之前請中心看過，裡面有幾句是對使用者的承諾：Email 和 Google 帳戶資料只用來處理那一次的回饋、回饋保存到不再需要為止、可以隨時寫信來查詢或要求刪除。整份用正式的書面語（「本應用程式」「本中心」「您」），和 App 裡的白話不同，以後改內容也照這個寫法
-- **App Store 的隱私權標示**：現在寫的是「不收集資料」。問題回饋會收到使用者寫的內容、截圖或影片（選填）、Email（選填）、裝置資料，以及上傳檔案的人的 Google 帳戶名稱、Email 和相片，[App 裡的網頁收集的也要申報](https://developer.apple.com/app-store/app-privacy-details/)，所以大概要改，怎麼填由負責上架的人決定
-- **App 裡的隱私權政策連結**（[審查指南](https://developer.apple.com/app-store/review/guidelines/) 5.1.1(i) 要求的）：設定頁最下面已經有了，打開的是網站上的 `privacy-policy.html`。網站換上新的那一份之前，看到的是 6 月的舊內容。已經裝出去的版本會一直用這個位址，網站上的檔案不能改名或搬走
-- **App 自己的隱私權清單**：見「已知問題」最後一項
-- **商店的說明與截圖**都是舊版的。說明裡寫「17 個關節」，現在的骨架是 13 個點
+`.md` 是給模型和接手的人看的紀錄，內容要和程式一致。`docs/ReplayCam_iOS開發報告.docx` 是給人看的。都直接在原本的檔案上改，過時的內容改掉，不另存新版本。
+
+| 改了什麼 | 要一起改的 |
+|---|---|
+| 功能、規則、檔案 | 這份、`ROADMAP.md`；使用者看得出來的，再加 `APP_STORE_CHECKLIST.md` 的商店文字和 Word 報告 |
+| App 對資料的做法（多附一項資料、片段改放別的地方、開始連網或錄聲音） | `docs/privacy-policy.html`、`Settings/FeedbackPage` 上的說明、`APP_STORE_CHECKLIST.md` 的隱私權標示 |
+| 回饋表單 | `docs/feedback-form/create-form.js` |
+| MediaPipe 的版本或模型檔 | `THIRD_PARTY_NOTICES.md` |
+
+隱私權政策用正式的書面語（「本應用程式」「本中心」「您」），和 App 裡的白話不同，以後改內容也照這個寫法。裡面有幾句是對使用者的承諾，改動前要想清楚：Email 和 Google 帳戶資料只用來處理那一次的回饋、回饋保存到不再需要為止、可以隨時寫信來查詢或要求刪除。
+
+## App Store 現況（2026-12-28 查的）
+
+App 已經在架上（[App Store 頁面](https://apps.apple.com/tw/app/id6776966446)，只在台灣）：2026-06-08 第一版，6 月 13 日起是 2.0 版。重構後的版本還沒有送審過，專案裡的版本號也還是 2.0（1）。
+
+- 裝了 2.0 的人會直接更新上來，所以「使用者資料要相容」那幾條不能破。2026-12-28 在模擬器實際從 2.0 更新過：片段、資料夾、最愛、設定都在。動到 `ClipStore`、`AppSettings` 或檔案位置之後要再試一次，做法在 `APP_STORE_CHECKLIST.md`「送審前的檢查」
+- App 裡的隱私權政策打開的是中心網站上的 `privacy-policy.html`，現在看到的還是 6 月的舊內容，要等網站換上 `docs/privacy-policy.html`。裝出去的版本會一直用這個位址，**網站上的檔案不能改名或搬走**
+- 2.0 版在 Apple 晶片的 Mac 和 Apple Vision 上也下載得到；新版沒有在這兩種裝置上試過
+- 下一版送審之前要做完的事（版本號、隱私權清單、隱私權政策與標示、商店文字、截圖、真機檢查）都在 `APP_STORE_CHECKLIST.md`，步驟在 `APP_STORE_SUBMISSION.md`
 
 ## Git 分支
 
@@ -430,6 +446,8 @@ App 對資料的做法有改變時（多附一項資料、片段改放別的地�
 |------|------|
 | `main` | 重構前的版本。App Store 上的 2.0 版是其中的 `2c5bb5f`（2026-06-12），之後只多了 `b769903`（2026-12-22，拍攝與匯出的修正） |
 | `v2-refactor` | 重構後的版本（第二版），全部內容都在這一個分支：結構重構（步驟 0–15）、骨架模型由 Apple Vision 換成 MediaPipe、匯入影片做骨架分析（步驟 16–20，含外來影片的處理）、擋掉 MediaPipe 的使用統計、畫面與美術重新設計（含立即回放、另存一段）、選擇要看的角度和速度、問題回饋 |
+
+`v2-refactor` 還沒有推到 GitHub（2026-12-28 查的），整個新版只存在這台電腦上。
 
 重構後的版本只用這一個分支。做的時候原本分成三個分支，一個接一個往下開（`refactor/structure` → `feature/mediapipe-pose` → `feature/pose-import`）；2026-12-24 起前兩個分支的名稱刪掉了，最後一個改名為 `v2-refactor`（規格文件與舊紀錄裡寫的 `feature/pose-import` 指的就是它）。前兩個分支的提交都還在 `v2-refactor` 的歷史裡。要回去看那兩個階段做完時的樣子：`6379cfa`（重構做完，骨架模型還是 Apple Vision）、`a202cb1`（換成 MediaPipe，還沒有匯入功能）。重新設計之前的樣子是 `e5b2380`。
 
@@ -439,13 +457,14 @@ GitHub 上另外還有六個 2026-06 的舊分支（五個 `feature/…`、`refa
 
 ## 已知問題（還沒修，動到時不要順手改）
 
-規格文件 `docs/ReplayCam_重構Prompt.md` 第 10 節有完整的清單與說明（哪些在 2026-12-24 的重新設計裡修掉了也標在那裡）。還在的：
+以這裡為準。規格文件 `docs/ReplayCam_重構Prompt.md` 第 10 節是舊的清單，已經修掉的也留在那裡。
 
 - 骨架只分析每秒 10 張，快動作的關鍵瞬間會漏掉，速度的最高點因此偏低；沒有平滑處理，曲線有鋸齒。改成每秒 30 張的話（2026-12-24 用動畫人形量的，手腕、手肘、膝蓋、腳踝平均），速度的最高點從抓得到八成變成九成以上，但每一刻的平均誤差幾乎不變（約兩成，來自模型每一張點的位置會抖），分析時間約變成三倍
 - 從側面拍時，模型偶爾把某一張的左右腳認反：骨架的顏色會閃一下，那一張的左右角度也對調（速度已經處理，見「骨架分析」）
 - 肢體打直時用 3D 位置算出來的角度偏小（實測約 5–25°；鏡頭正對動作平面時用 2D 算的較接近）
 - 畫面裡有多人時只分析一個人，而且每張可能挑到不同的人
-- 一般色彩的影片（包含 App 自己錄的），骨架影片裡重畫過的畫面比原片略亮（最多約 11／255）；沒辨識到人而原樣寫出的畫面則和原片相同，所以這兩種畫面之間有細微的亮度差
+- 一般色彩的影片（包含 App 自己錄的），骨架影片裡重畫過的畫面比原片略亮（最多約 11／255）；沒辨識到人而原樣寫出的畫面則和原片相同，所以人走進、走出畫面時背景會有細微的亮度變化。原因是重畫時當成螢幕的色彩處理，寫出時沒有換算回影片的色彩；修了的話，App 自己錄的片段的骨架影片顏色也會跟著變
+- 匯入的 HDR 影片，在 App 裡播放的是 HDR 原片，骨架影片是一般色彩，兩者看起來亮度不同
 - 匯入時沒有進度顯示，也不能取消（只存在 iCloud 的影片要先下載，可能很久）
 - 首頁寫的「看見 N 秒前的自己」是照設定的幀率算的。如果打開後那顆鏡頭做不到、自動降了幀率，延遲的上限會變長，實際的秒數可能比首頁寫的多（只有設定的延遲超過該幀率上限時才會遇到）
-- App 自己沒有隱私權清單（`PrivacyInfo.xcprivacy`）。App 用到 `UserDefaults`、檔案建立日期（`ClipStore`）和開機後經過的時間（`PoseAnalysis` 的 `systemUptime`），這三種都在 Apple 要求寫明使用理由的清單裡。[Apple 的文件](https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api)說 2024-05-01 起沒寫的 App 不收；git 歷史裡從來沒有這個檔案，2.0 版還是上架了，但不能指望下一次也會過，送審之前要補
+- App 自己沒有隱私權清單（`PrivacyInfo.xcprivacy`），送審之前要補。要寫哪幾項、理由代碼、放在哪裡，都在 `APP_STORE_CHECKLIST.md`「App 自己的隱私權清單」

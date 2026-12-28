@@ -41,7 +41,7 @@ struct FeedbackPage: View {
                 .padding(.horizontal, Self.inset).padding(.vertical, 8)
                 .frame(minHeight: 52)
                 .pageCard()
-            Text("能更快找到原因。會先填在表單裡，送出前看得到，也可以修改或刪掉。\n包含 App 和系統的版本、裝置型號、拍攝設定、片段的數量和占用空間，以及最近 3 支錄製片段的時間、幀率和張數。不含影片內容和片段名稱。")
+            Text("能更快找到原因。會先填在表單裡，送出前看得到，也可以修改或刪掉。\n包含 App 和系統的版本、裝置型號、拍攝設定、片段的數量和占用空間，以及最近 3 支錄製片段的時間、幀率、張數和畫面大小。不含影片內容和片段名稱。")
                 .noteStyle().padding(.horizontal, Self.inset)
         }
     }

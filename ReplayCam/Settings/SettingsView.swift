@@ -13,6 +13,8 @@ struct SettingsView: View {
     @State private var frontFormats: [CaptureFormatCandidate] = []
     @State private var usedBytes: Int64?
     @State private var asksToDeleteAll = false
+    /// The page of the web that is open.
+    @State private var openPage: WebLink?
 
     var body: some View {
         GeometryReader { geo in
@@ -43,6 +45,7 @@ struct SettingsView: View {
                 Section {
                     NavigationLink("問題回饋") { FeedbackPage() }
                         .listRowBackground(Theme.card)
+                    policyRow
                     fact("版本", Bundle.main.version)
                 } footer: {
                     InstituteLogo().padding(.top, 24)
@@ -70,6 +73,7 @@ struct SettingsView: View {
         } message: {
             Text("刪掉之後無法復原。資料夾會留著，已經存到相簿的影片不受影響。")
         }
+        .webPage($openPage)
     }
 
     // MARK: - Recording
@@ -151,6 +155,20 @@ struct SettingsView: View {
     /// Asking the cameras takes a moment. It needs no permission.
     @concurrent nonisolated private static func readFormats() async -> ([CaptureFormatCandidate], [CaptureFormatCandidate]) {
         (CaptureFormatCandidate.all(of: .back), CaptureFormatCandidate.all(of: .front))
+    }
+
+    // MARK: - About the app
+
+    private var policyRow: some View {
+        Button { openPage = .privacyPolicy } label: {
+            HStack {
+                Text("隱私權政策").foregroundStyle(Theme.ink)
+                Spacer()
+                Image(systemName: "arrow.up.forward").font(.footnote.weight(.semibold)).foregroundStyle(Theme.inkSoft)
+                    .accessibilityHidden(true)
+            }
+        }
+        .listRowBackground(Theme.card)
     }
 
     // MARK: - Pieces

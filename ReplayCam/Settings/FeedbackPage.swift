@@ -1,4 +1,3 @@
-import SafariServices
 import SwiftUI
 
 /// Settings → 問題回饋: opens the form for telling the people who make the app what went wrong
@@ -6,11 +5,7 @@ import SwiftUI
 struct FeedbackPage: View {
     @State private var addsFacts = true
     /// The form, while it is open.
-    @State private var form: Form?
-
-    private struct Form: Identifiable {
-        let id: URL
-    }
+    @State private var form: WebLink?
 
     var body: some View {
         ScrollView {
@@ -28,10 +23,7 @@ struct FeedbackPage: View {
         .background(Theme.page.ignoresSafeArea())
         .navigationTitle("問題回饋")
         .pageNavigationBar()
-        // Not a sheet: pulled down by accident, it would take along what has been written.
-        .fullScreenCover(item: $form) { form in
-            WebPage(link: form.id) { self.form = nil }.ignoresSafeArea()
-        }
+        .webPage($form)
     }
 
     private var factsRow: some View {
@@ -51,7 +43,7 @@ struct FeedbackPage: View {
             Button(action: open) { WideButtonLabel(title: "填寫表單", icon: "square.and.pencil", isStacked: false) }
                 .buttonStyle(WideButtonStyle(kind: .main))
             // What is in the link has reached Google when the page opens, not when the form is sent.
-            Text("需要網路，會打開 Google 表單。附上的裝置資料在打開時就會傳到 Google，您填的內容送出後也會存在那裡，由國家運動科學中心用來改進 ReplayCam。")
+            Text("會打開 Google 表單，需要網路和 Google 帳號。想附上 App 裡的片段，請先把它存到相簿。\n附上的裝置資料在打開時就會傳到 Google，您填的內容和上傳的檔案也會存在那裡，由國家運動科學中心用來改進 ReplayCam。")
                 .noteStyle().padding(.horizontal, Self.inset)
         }
     }
@@ -62,7 +54,7 @@ struct FeedbackPage: View {
         Task {
             let facts = addsFacts ? await currentFacts().text : nil
             // Tapped twice: the form is open already.
-            if form == nil { form = Feedback.link(facts: facts).map(Form.init) }
+            if form == nil { form = Feedback.link(facts: facts).map(WebLink.init) }
         }
     }
 
@@ -70,30 +62,5 @@ struct FeedbackPage: View {
         FeedbackFacts(app: Bundle.main.version, device: FeedbackFacts.deviceModel,
                       system: "\(UIDevice.current.systemName) \(UIDevice.current.systemVersion)",
                       capture: FeedbackFacts.captureSettings(), library: await .read())
-    }
-}
-
-/// A page of the web inside the app. The system loads and shows it, on its own: the app cannot
-/// see what is written there, and the page is not stopped by `OfflineGuard`.
-private struct WebPage: UIViewControllerRepresentable {
-    let link: URL
-    let closed: () -> Void
-
-    func makeUIViewController(context: Context) -> SFSafariViewController {
-        let page = SFSafariViewController(url: link)
-        page.delegate = context.coordinator
-        return page
-    }
-
-    func updateUIViewController(_ page: SFSafariViewController, context: Context) {}
-
-    func makeCoordinator() -> Coordinator { Coordinator(closed: closed) }
-
-    final class Coordinator: NSObject, SFSafariViewControllerDelegate {
-        private let closed: () -> Void
-
-        init(closed: @escaping () -> Void) { self.closed = closed }
-
-        func safariViewControllerDidFinish(_ controller: SFSafariViewController) { closed() }
     }
 }

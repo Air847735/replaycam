@@ -1,223 +1,92 @@
-# ReplayCam — App Store 上架指南
+# App Store 送審步驟（更新版本）
 
-> 從準備到正式上線的完整流程，依序執行。
+> 給接手的人和 AI 模型看的操作步驟。**要先做完什麼、每個欄位填什麼，都在 `APP_STORE_CHECKLIST.md`**，這裡不重複。
+>
+> 原本是第一次上架的指南（2026-06），已經用不到，2026-12-28 改成更新版本用的。選單名稱照 [Apple 的中文說明](https://developer.apple.com/tw/help/app-store-connect/)。
 
----
+## 已經設定好、不用再做的
 
-## 第一階段：帳號與憑證準備
+- Apple 開發者帳號、App 紀錄（App ID `6776966446`）、Bundle ID `com.tiss.ReplayCam`（**不能改**，改了就變成另一個 App）
+- 自動簽署（Automatically manage signing）、1024 × 1024 的 App 圖示
+- 權限說明文字：三段，寫在 `project.pbxproj` 的 `INFOPLIST_KEY_NS…UsageDescription`
 
-### 1. Apple Developer Program
-- 確認已加入 [Apple Developer Program](https://developer.apple.com/programs/)（年費 $99 USD）
-- 登入 [developer.apple.com](https://developer.apple.com) 確認帳號狀態為 **Active**
+## 誰能做
 
-### 2. 憑證與 Provisioning Profile
-在 Xcode → Settings → Accounts 登入 Apple ID，然後：
+- 程式、版本號、測試、文件：模型可以做，提交和推送要使用者同意
+- 登入 App Store Connect、上傳、送審、發佈：由使用者自己操作。上傳需要「開發者」以上的角色，送審和發佈需要「帳號持有人」「管理」或「App 管理」
+- 模型不要替使用者輸入帳號密碼。送審、發佈這類收不回來的動作，要使用者明確說了才做
 
-```
-Xcode → 點選專案 → Signing & Capabilities
-  ✅ Automatically manage signing（勾選）
-  Team → 選擇你的開發者帳號
-  Bundle Identifier → 設定唯一 ID，例如 com.yourname.replaycam
-```
+## 步驟
 
-> 若是個人帳號：Bundle ID 建議用反向域名格式，一旦上傳不可更改。
+### 1. 準備程式
 
----
+1. 做完 `APP_STORE_CHECKLIST.md`「送審前要做完的事」裡和程式有關的項目（版本號、`PrivacyInfo.xcprivacy`）
+2. 做一次「送審前的檢查」
+3. 全部提交，記下是哪一個提交
 
-## 第二階段：App 資訊設定
+### 2. 封存與上傳（Xcode）
 
-### 3. Info.plist 權限說明文字
-審核員會檢查每個權限的用途說明是否清楚。確認以下三項都有填：
+1. 執行裝置選 **Any iOS Device (arm64)**（選模擬器時不能封存）
+2. **Product → Archive**，完成後會打開 Organizer
+3. 先按 **Validate App**：只檢查，不會送出去
+4. 再按 **Distribute App → App Store Connect → Upload**
+5. 上傳之後 Apple 還要處理一段時間，好了會寄 Email，這時 App Store Connect 上才看得到
 
-| Key | 建議文字 |
-|-----|---------|
-| `NSCameraUsageDescription` | 需要相機權限以錄製延遲回放影片 |
-| `NSPhotoLibraryAddUsageDescription` | 需要相簿權限以儲存錄製的影片 |
-| `NSPhotoLibraryUsageDescription` | 需要相簿權限以瀏覽和管理已儲存的影片 |
+- 要用 Xcode 26 以上（2026-04-28 起的規定；這台 Mac 是 26.4）
+- 上傳失敗、改了再傳：版本號不變，建置號加 1
 
-### 4. 版本號與 Build 號
-```
-Xcode → 專案 → General
-  Version：1.0.0（對外顯示，每次提審可保持相同）
-  Build：1（每次上傳 TestFlight / 提審都要遞增，不可重複）
-```
+### 3. 用 TestFlight 試（建議）
 
-### 5. App Icons
-需提供 **1024×1024 px** 的 App Icon（無圓角，PNG，無透明）：
-- 放入 `Assets.xcassets/AppIcon`
-- Xcode 會自動產生各尺寸
+先從 App Store 裝 2.0 版、錄幾支片段，再用 TestFlight 更新到新版，確認片段、資料夾、最愛、設定都在。這是最接近真實使用者的測法。模擬器測不到的項目也在這時候一起看（`CLAUDE.md`「測試」）。
 
----
+### 4. 建立新版本（App Store Connect）
 
-## 第三階段：App Store Connect 設定
+1.「App」→ ReplayCam → 側邊欄 iOS 旁邊的「＋」→ 輸入版本編號 →「建立」
+2. 舊版的文字和截圖會自動帶過來，**全部換成 `APP_STORE_CHECKLIST.md` 裡核可過的內容**
+3.「建置版本」區段按「＋」，選剛上傳的那一個。出現「缺少合規資訊」時按「管理」回答：App 只用系統的 HTTPS，屬於豁免的加密
+4.「App 審查資訊」：不需要登入帳號，備註照清單填
+5. 右上角「儲存」
 
-前往 [appstoreconnect.apple.com](https://appstoreconnect.apple.com)
+### 5. 其他頁面
 
-### 6. 建立 App
-```
-我的 App → + → 新增 App
-  平台：iOS
-  名稱：ReplayCam（上架後顯示在 App Store 的名稱）
-  語言：繁體中文（或英文）
-  Bundle ID：選擇第 2 步設定的 ID
-  SKU：自訂唯一編號，例如 REPLAYCAM001（內部用，不公開）
-```
+- 「App 隱私權」：改正隱私權政策 URL；重填收集的資料，**先儲存、不要按「發佈」**（原因在清單）
+- 「定價與供應狀況」：Mac 與 Apple Vision 要不要供應
 
-### 7. App 資訊填寫
+### 6. 選擇怎麼發佈
 
-#### 基本資訊
-| 欄位 | 建議填寫 |
-|------|---------|
-| 副標題（選填） | 動作延遲回放分析 |
-| 分類 | 主：體育；次：工具程式 |
-| 內容分級 | 4+（無不當內容） |
-| 版權 | © 2025 你的姓名 |
+- 「App Store 版本發佈」選 **手動發佈此版本**：核准之後自己決定時間，才能和隱私權標示一起換
+- 「階段性發佈自動更新」可以選 **於 7 天內階段性發佈更新**：自動更新的人分七天慢慢換過去，有問題可以暫停（最多 30 天）；自己去 App Store 按更新的人，馬上就拿得到
 
-#### 描述（最多 4000 字）
-```
-ReplayCam 讓你即時看到幾秒前的自己。
+### 7. 送審
 
-設定 1 到 30 秒的延遲，鏡頭會顯示你指定秒數之前的動作畫面，
-讓你不需要教練也能即時分析揮棒、投球、舞步或任何重複動作。
+1. 右上角 **新增以供審查**（這一步還沒有送出）
+2. 右下角「提交項目草稿」打開 → **提交以供審查**
+3. [Apple 的說法](https://developer.apple.com/distribute/app-review/)：至少一半在 24 小時內、九成在 48 小時內審完
+4. 沒通過時會寫明是哪一條。只是文字或說明的問題，改完或回覆就好；要改程式的話，建置號加 1 重新上傳
 
-主要功能：
-• 可調式延遲：1 秒到 30 秒，精確到 1 秒
-• 即時小視窗：同時看到當下與延遲畫面
-• 影片儲存：選擇最近 3–30 秒的片段儲存到相簿
-• 片段庫：依日期瀏覽所有錄製記錄
-• 慢動作回放：¼×、½×、1× 速度回看動作細節
-• 雙指縮放即時視窗大小
-```
+### 8. 發佈
 
-#### 關鍵字（最多 100 字元，逗號分隔）
-```
-延遲,回放,訓練,高爾夫,棒球,舞蹈,動作分析,慢動作,體育,教練
-```
+1. 核准後狀態變成「等待開發者發佈」，按 **發佈此版本**，最久可能要 24 小時才看得到
+2. 同一時間到「App 隱私權」按 **發佈**
+3. 做 `APP_STORE_CHECKLIST.md`「上架之後」
 
-#### 支援網址（必填）
-可用 GitHub Pages、Notion 或任何公開頁面，需能正常開啟。
+## 這個 App 要特別留意的審查規定
 
-#### 隱私權政策網址（必填）
-App 使用相機與相簿，**必須提供隱私權政策**。  
-最簡單做法：在 GitHub 建立一個 `privacy-policy.md` 並透過 GitHub Pages 公開。
+| [審查指南](https://developer.apple.com/app-store/review/guidelines/) | 內容 | 現在的情況 |
+|---|---|---|
+| 1.5 | App 裡和支援網址都要容易聯絡到開發者 | 有：設定 → 問題回饋；支援網址有電話和信箱 |
+| 2.1 | 不能當機、連結不能壞、資料要完整 | 隱私權政策的連結現在是壞的，送審前要改好 |
+| 2.3、2.3.3 | 描述和截圖要和實際功能相同 | 舊文字寫「17 個關節」，新版是 13 個點 |
+| 5.1.1(i) | 隱私權政策連結要同時放在 App Store Connect 和 App 裡 | App 裡有：設定頁最下面 |
+| 5.1.1(ii) | 權限說明要寫清楚用途 | 相機和「加入照片」有寫。`NSPhotoLibraryUsageDescription`（「此應用程式需要存取相簿」）沒寫用途，不過 App 現在不會跳出這一段；審查人員問起時改文字就好 |
+| 5.1.1(v) | 主要功能不能強迫登入 | 不用登入。只有回饋表單要登入 Google，備註裡有說明 |
 
----
+舊版的指南把權限說明寫成 2.5.4，那是錯的：2.5.4 講的是背景執行。
 
-## 第四階段：截圖與預覽影片
+## 相關連結
 
-### 8. 截圖規格（必填）
-
-至少需要提供 **6.9 吋（iPhone 16 Pro Max）** 的截圖：
-
-| 機型 | 尺寸 | 必填 |
-|------|------|------|
-| 6.9 吋（iPhone 16 Pro Max）| 1320×2868 px | ✅ |
-| 6.5 吋（iPhone 14 Plus）| 1242×2688 px | 選填（若不填會自動縮放）|
-| iPad Pro 13 吋 | 2064×2752 px | 若支援 iPad 則必填 |
-
-**拍截圖的方式：**
-1. Xcode → Simulator → 選擇對應機型
-2. 執行 App → 操作到最佳畫面
-3. `⌘ + S` 存截圖，或到 `File → Take Screenshot`
-
-**建議截圖內容（5–10 張）：**
-1. 主畫面（HomeView 深色卡片）
-2. 延遲錄影中（倒數或延遲畫面全螢幕）
-3. 即時小視窗 + 控制列
-4. 日期記錄列表
-5. 片段播放（含速度切換）
-
----
-
-## 第五階段：Build 上傳
-
-### 9. Archive & 上傳
-
-```
-1. Xcode → 選擇目標裝置為「Any iOS Device (arm64)」
-2. Product → Archive
-3. 等待完成後，Organizer 視窗會自動開啟
-4. 選取剛建立的 Archive → Distribute App
-5. App Store Connect → Upload → 下一步直到完成
-```
-
-> 上傳成功後約 15–30 分鐘會在 App Store Connect 的 TestFlight / 建置版本出現。
-
-### 10. 選擇 Build
-在 App Store Connect 的版本頁面：
-- 「Build」欄位 → 選擇剛上傳的版本號
-
----
-
-## 第六階段：審核前確認清單
-
-在按下「提交審核」之前，逐項確認：
-
-- [ ] App 在真實裝置（非模擬器）上測試無崩潰
-- [ ] 所有權限在拒絕時 App 不會閃退
-- [ ] 隱私權政策頁面可正常開啟
-- [ ] 支援網址可正常開啟
-- [ ] 截圖尺寸正確、內容清楚
-- [ ] 描述沒有提及其他平台（Android / 競品）
-- [ ] 版本號與 Build 號正確
-- [ ] 內容分級問卷填寫完整
-- [ ] 出口合規：若 App 有使用加密（HTTPS 算），勾選「僅使用豁免的加密」
-
-### 常見退審原因（提前避免）
-| 原因 | 對應守則 |
-|------|---------|
-| 權限說明不夠清楚 | 2.5.4 |
-| 隱私權政策缺失或無法開啟 | 5.1.1 |
-| 截圖與實際功能不符 | 2.3.3 |
-| App 在特定情況崩潰 | 2.1 |
-| 功能太少或像是「Demo」| 4.2 |
-
----
-
-## 第七階段：提交與等待
-
-### 11. 提交審核
-App Store Connect → 版本 → 右上角「提交審核」
-
-### 12. 審核時間
-- 一般首次提審：**1–3 個工作天**
-- 若有問題會收到 email，需在 App Store Connect 回覆或修改後重新提交
-
-### 13. 上架設定
-提交前選擇：
-- **自動上架**：審核通過後立即發布
-- **手動上架**：審核通過後你決定何時按「發布」
-- **排程上架**：指定日期自動發布
-
----
-
-## 第八階段：上線後
-
-### 14. 版本更新流程
-每次更新重複以下步驟：
-1. 修改程式
-2. 遞增 Build 號（每次上傳必須比前一個大）
-3. 若有新功能，遞增 Version（1.0.0 → 1.1.0）
-4. Archive → 上傳
-5. App Store Connect 建立新版本 → 填寫「此版本的新功能」
-6. 提交審核
-
-### 15. 評分與回覆
-- App Store Connect → 評分與評論
-- 建議在 App 內適當時機請使用者評分：
-  ```swift
-  import StoreKit
-  SKStoreReviewController.requestReview()
-  ```
-
----
-
-## 快速參考
-
-| 資源 | 連結 |
-|------|------|
-| App Store Connect | https://appstoreconnect.apple.com |
-| Apple Developer | https://developer.apple.com |
-| App Store 審核指南 | https://developer.apple.com/app-store/review/guidelines/ |
-| 截圖規格 | https://developer.apple.com/help/app-store-connect/reference/screenshot-specifications |
-| Human Interface Guidelines | https://developer.apple.com/design/human-interface-guidelines |
+- [App Store Connect](https://appstoreconnect.apple.com)
+- [截圖規格](https://developer.apple.com/tw/help/app-store-connect/reference/app-information/screenshot-specifications)
+- [每個欄位的規定](https://developer.apple.com/tw/help/app-store-connect/reference/app-information/platform-version-information)
+- [隱私權標示的規定](https://developer.apple.com/app-store/app-privacy-details/)
+- [即將生效的規定](https://developer.apple.com/news/upcoming-requirements/)（送審前看一次）

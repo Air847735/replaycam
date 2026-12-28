@@ -51,7 +51,7 @@ struct FeedbackPage: View {
             Button(action: open) { WideButtonLabel(title: "填寫表單", icon: "square.and.pencil", isStacked: false) }
                 .buttonStyle(WideButtonStyle(kind: .main))
             // What is in the link has reached Google when the page opens, not when the form is sent.
-            Text("需要網路，會打開 Google 表單。附上的裝置資料在打開時就會傳到 Google，你填的內容送出後也會存在那裡，由國家運動科學中心用來改進 ReplayCam。")
+            Text("需要網路，會打開 Google 表單。附上的裝置資料在打開時就會傳到 Google，您填的內容送出後也會存在那裡，由國家運動科學中心用來改進 ReplayCam。")
                 .noteStyle().padding(.horizontal, Self.inset)
         }
     }

@@ -1,69 +1,35 @@
 import Foundation
 
-/// What somebody wants to tell the people who make the app, as a mail. No UI.
+/// The form in which people tell those who make the app what went wrong or what is missing.
+/// No UI.
 ///
-/// The app itself sends nothing and does not use the network: the mail is sent by the user,
-/// from their own mail app, after they have seen everything that is in it.
-nonisolated struct Feedback: Identifiable {
-    /// Who gets the mails. Empty: not decided yet, the mail then opens without a receiver.
+/// It is a page of Google Forms, which the system shows inside the app (see `FeedbackPage`).
+/// The app itself does not use the network. What it knows about the device is in the link, so
+/// the page opens with that question already answered, and Google has it from then on.
+nonisolated enum Feedback {
+    /// The form for those who fill it in. Its words can be changed on Google without a new version
+    /// of the app; `docs/feedback-form` has all of them.
     ///
-    /// Everybody who has the app can read this address, and so can everybody who looks at the
-    /// code, which is public. Apps that are already installed go on using it. So this should be
-    /// a shared mailbox, not the address of one person.
-    static let address = ""
+    /// Apps that are already installed go on using this link, so the form must not be deleted.
+    static let form = "https://docs.google.com/forms/d/e/1FAIpQLSeJssMcYmbMZRGZ1bw7KUHh2ZWf1UtKqqN5I42K9Ow6fTIaRg/viewform"
 
-    enum Topic: String, CaseIterable, Identifiable {
-        case capture, replay, library, analysis, wish, other
+    /// The question 裝置資料 in that form. Its number stays the same when the words are changed;
+    /// a question that is deleted and made again has another one.
+    static let factsQuestion = "entry.1575456384"
 
-        var id: Self { self }
-
-        var name: String {
-            switch self {
-            case .capture:  return "拍攝和延遲畫面"
-            case .replay:   return "回放和儲存"
-            case .library:  return "片段庫和播放"
-            case .analysis: return "骨架分析"
-            case .wish:     return "想要的新功能"
-            case .other:    return "其他"
-            }
-        }
-    }
-
-    let id = UUID()
-    let topic: Topic
-    let text: String
-    /// About the app and the device (see `FeedbackFacts`); nil if they are not to be sent.
-    let facts: String?
-
-    /// Nobody has to read an empty mail.
-    static func isWorthSending(_ text: String) -> Bool {
-        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
-    var subject: String { "ReplayCam 問題回饋：\(topic.name)" }
-
-    var body: String {
-        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let facts else { return words }
-        return "\(words)\n\n──────────\n以下由 ReplayCam 自動附上，用來找出問題，不想附上的可以刪掉。\n\(facts)"
-    }
-
-    /// Opens the mail in whatever app the user writes mails with.
-    var link: URL? {
-        // Lines end with CR LF in such links (RFC 6068).
-        let lines = body.replacingOccurrences(of: "\n", with: "\r\n")
-        return URL(string: "mailto:\(Self.escaped(Self.address, alsoAllowed: "@"))?subject=\(Self.escaped(subject))&body=\(Self.escaped(lines))")
-    }
-
-    /// Everything in one text, to be sent some other way.
-    var plainText: String {
-        (Self.address.isEmpty ? "" : "寄給：\(Self.address)\n") + "\(subject)\n\n\(body)"
+    /// Opens the form.
+    /// - Parameter facts: About the app and the device (see `FeedbackFacts`); nil if they are not
+    ///   to be sent.
+    static func link(facts: String?) -> URL? {
+        // Google's own words around the questions in the language of the app, not of the phone.
+        let link = "\(form)?usp=pp_url&hl=zh-TW"
+        return URL(string: facts.map { "\(link)&\(factsQuestion)=\(escaped($0))" } ?? link)
     }
 
     /// Leaves only what means nothing special in a link. Not `CharacterSet.urlQueryAllowed`: with
-    /// that, "&" would end the text, and some mail apps would turn "+" into a space.
-    private static func escaped(_ text: String, alsoAllowed: String = "") -> String {
-        let plain = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~" + alsoAllowed)
+    /// that, "&" would end the text and "+" would become a space.
+    private static func escaped(_ text: String) -> String {
+        let plain = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
         return text.addingPercentEncoding(withAllowedCharacters: plain) ?? ""
     }
 }

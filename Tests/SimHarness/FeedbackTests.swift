@@ -1,38 +1,21 @@
 import Foundation
 
-/// Settings → 問題回饋: what is in the mail. (The pages themselves are not compiled here.)
+/// Settings → 問題回饋: the link that opens the form, and what the app fills in. (The pages
+/// themselves are not compiled here, and nothing is sent: there is no request to the form.)
 func testFeedback() async {
     print("\n— 問題回饋 —")
-    // ── The words ──
-    let mail = Feedback(topic: .analysis, text: "\n 骨架對不上 \n\n", facts: nil)
-    check(mail.subject == "ReplayCam 問題回饋：骨架分析", "主旨寫明是哪個部分（\(mail.subject)）")
-    check(mail.body == "骨架對不上", "內文前後的空白與空行去掉；不附裝置資料時只有使用者寫的字")
-    check(Set(Feedback.Topic.allCases.map(\.name)).count == Feedback.Topic.allCases.count, "每個部分的名稱都不一樣")
-    check(!Feedback.isWorthSending("") && !Feedback.isWorthSending(" \n　\n") && Feedback.isWorthSending("壞了"), "沒有寫字（或只有空白）不能寄")
-    let withFacts = Feedback(topic: .other, text: "壞了", facts: "App：2.0（1）")
-    check(withFacts.body.hasPrefix("壞了\n\n") && withFacts.body.hasSuffix("\nApp：2.0（1）") && withFacts.body.contains("可以刪掉"),
-          "裝置資料接在使用者寫的字後面，並說明可以刪掉")
-
-    // ── The link for other mail apps ──
-    let tricky = Feedback(topic: .capture, text: "50% & 60fps + 「慢」? #1 a=b;c/d\n第二行 😀", facts: nil)
-    let link = tricky.link?.absoluteString ?? ""
-    let parts = link.components(separatedBy: "&")
-    check(parts.count == 2 && link.hasPrefix("mailto:\(Feedback.address)?subject=") && parts.last?.hasPrefix("body=") == true
-          && link.allSatisfy { $0.isASCII && !" +;#\"".contains($0) },
-          "開啟別的郵件 App 用的連結：特別的符號都換掉了，不會被切斷或變成空白")
-    check(parts.first?.components(separatedBy: "subject=").last?.removingPercentEncoding == tricky.subject
-          && parts.last?.dropFirst(5).description.removingPercentEncoding == "50% & 60fps + 「慢」? #1 a=b;c/d\r\n第二行 😀",
-          "連結裡的主旨與內文還原回來一字不差，換行照郵件連結的規定")
-    check(tricky.plainText.contains(tricky.subject) && tricky.plainText.hasSuffix(tricky.body), "用其他方式傳送時，主旨和內文都在")
-
-    // ── Where it goes ──
-    let address = Feedback.address
-    if address.isEmpty {
-        print("  略過：問題回饋的收件信箱還沒有決定（Feedback.address），郵件會沒有收件人")
-    } else {
-        check(address.range(of: #"^[A-Za-z0-9._%-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$"#, options: .regularExpression) != nil && tricky.plainText.hasPrefix("寄給：\(address)\n"),
-              "收件信箱是一個正確的地址")
-    }
+    // ── The link to the form ──
+    let whole = #"^https://docs\.google\.com/forms/d/e/[A-Za-z0-9_-]{40,}/viewform$"#, number = #"^entry\.[1-9][0-9]+$"#
+    check(Feedback.form.range(of: whole, options: .regularExpression) != nil && Feedback.factsQuestion.range(of: number, options: .regularExpression) != nil,
+          "表單的連結是給填寫的人用的那一種（不是編輯用的），裝置資料那一題有編號")
+    let bare = Feedback.link(facts: nil)?.absoluteString ?? ""
+    check(bare.hasPrefix(Feedback.form + "?") && !bare.contains("entry."), "不附裝置資料時，連結裡什麼都沒有帶")
+    let tricky = "50% & 60fps + 「慢」? #1 a=b;c/d\n第二行　😀"
+    let link = Feedback.link(facts: tricky)?.absoluteString ?? ""
+    let parts = link.components(separatedBy: "&\(Feedback.factsQuestion)=")
+    check(parts.count == 2 && parts[0] == bare && parts[1].allSatisfy { $0.isASCII && !"&+=?#; /\"".contains($0) },
+          "附上的資料填在那一題裡；特別的符號都換掉了，不會被切斷或變成空白")
+    check(parts.last?.removingPercentEncoding == tricky, "連結裡的資料還原回來一字不差，換行也在")
 
     // ── How the recordings went ──
     let record = FeedbackFacts.Library.words(for: "ReplayCam v1 fps=30 source=92 output=121 held=29 capture=1080x1920 size=1080x1920 intrinsics=AAAA")
@@ -67,6 +50,8 @@ func testFeedback() async {
 
     let facts = FeedbackFacts(app: "2.0（1）", device: "iPhone17,4", system: "iOS 26.4", capture: "30 fps", library: library).text
     check(facts.components(separatedBy: "\n").count == 9 && !facts.contains("replay_") && !facts.contains("import_"), "裝置資料裡沒有檔名")
+    let full = Feedback.link(facts: facts)?.absoluteString.count ?? .max
+    check(full < 4000, "整份裝置資料放進連結也不會太長（\(full) 個字元）")
 
     // ── The settings ──
     let saved = UserDefaults(suiteName: "feedback-test")!
